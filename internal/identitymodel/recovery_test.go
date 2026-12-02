@@ -3,6 +3,7 @@ package identitymodel
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -733,4 +734,34 @@ func TestFixedRootUnchangedByGenerations(t *testing.T) {
 	h := line("H", "R", 2, "G", HandoverEvent)
 	h.Handover = &Handover{Identity: "I", Carried: Carried{ID: "rec", Signer: "C", Commitment: commitOf("C"), Authentication: Authenticated, Validity: Understood, Event: RecoveryEvent, Recovery: &Recovery{Identity: "I"}}}
 	requireStatus(t, snapshot(t, append(fs, h)), "A", Unknown, "unsupported_root_event")
+}
+
+// TestCarriedRecoveryShape: two checks of step 1 that the wire reader also makes, so no signed line reaches them.
+// The model is its own contract: a carried recovery that is not the recovery key's first and only line, or that
+// names a successor without a next commitment (or a next commitment with no successor), is void.
+func TestCarriedRecoveryShape(t *testing.T) {
+	for name, bend := range map[string]func(c *Carried){
+		"not at seq 0":                  func(c *Carried) { c.Seq = 1 },
+		"has a prev":                    func(c *Carried) { c.Prev = "elsewhere" },
+		"has merges":                    func(c *Carried) { c.Merges = []ID{"elsewhere"} },
+		"a successor and no next":       func(c *Carried) { c.Recovery.Next = "" },
+		"a next and no successor":       func(c *Carried) { c.Recovery.Successor = nil },
+		"control: the recovery as made": func(c *Carried) {},
+	} {
+		w := newRR()
+		inc := w.inception("R0", "C0")
+		I := inc.ID
+		d := w.delegate("d1")
+		g := w.grant("R0", I, I, d)
+		a := w.act("d1", d.ID, I, g)
+		succ := w.succession("R1", I)
+		c := carried(w.recovery("C0", I, g.ID, &succ, "C1"))
+		bend(&c)
+		w.handoverCarrying("R0", g.ID, I, c)
+		r := w.snapshot(t).Evaluate(a.ID)
+		if control := strings.HasPrefix(name, "control"); control != (r.Generation == 1 && len(r.Recoveries) == 1) ||
+			control == hasWarning(r, "void_handover") || r.Closed {
+			t.Fatalf("%s: generation %d recoveries %v closed %v %v", name, r.Generation, r.Recoveries, r.Closed, codes(r))
+		}
+	}
 }
