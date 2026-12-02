@@ -186,6 +186,19 @@ For identity I at generation g, with root R, lineage start D and commitment K:
    recovery closes no grant by itself: the new root cuts the ones it no longer wants.
 5. The answer is a function of the set of statements held. Delivery order cannot change it.
 
+**Which acts are the identity's to answer for.** The fixed-root note (its §5.1) binds a delegate's act to I only
+through a grant signed by I's root, so that an outsider's claim cannot stall I: an unbound act's denial or
+uncertainty is its own, a bound act's is I's to report, and a bound unknown approval is a doubted one. Under this
+profile a root is the inception's signer, or a successor that a handover by a root names through a recovery
+statement by the recovery key committed for that root (step 1, a to d, passed): both keys of the identity have
+signed over it. An `identity_succession` alone makes nobody a root for this purpose, because anyone can sign one.
+The exception is a chain the reader could not read to its end: a handover is unresolved, or the reader stopped at
+its limit (RR-23). A later root may then exist that the reader has not reached, every such root has a succession
+line, and the reader cannot tell it from a claimant, so a grant by any key with a succession for I binds and the
+answer is I's unknown. Only I's own keys, or evidence the reader lacks, leave a chain unread: the walk reads the
+roots' lines, the statements their handovers carry and name, and the kept prefixes, and nothing a stranger signs
+is among them.
+
 Everything a reader reports today (status, reasons, basis and missing ids, warnings, freshness
 `not_established`) carries over, with the generation and the recovery statements added to the basis.
 

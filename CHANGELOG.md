@@ -23,6 +23,12 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 31 scenarios of the note's §6
   are registered as conformance cases C-id-46 to C-id-76 and built from signed lines. The evaluator version is
   `identity-model-4`. **No command writes this profile yet** (KNOWN-LIMITS L-24); `fixed-root-v1` is unchanged.
+  A delegate's act is the identity's to answer for only under a grant by a root the identity's own keys name: the
+  inception's signer, or a successor that a root's handover and the committed recovery key's statement both name.
+  A key that has only signed an `identity_succession` naming the identity binds nothing, so a party holding no key
+  of an identity cannot make an approval read as that identity's doubted one. While a chain cannot be read to its
+  end (an unresolved recovery, or more recoveries than the reader follows), such a grant does bind and reads
+  unknown, since a later root cannot then be told from a claimant.
 
 - `show`, `list`, `verify` and `explain` now display the signed fields of an `authored` statement that no view showed: `type`,
   `description`, `attribution`, `comparator`, `supersedes` and `extends` (#288). Each is read like the licence: the

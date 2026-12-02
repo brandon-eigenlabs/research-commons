@@ -253,6 +253,21 @@ type Result struct {
 	Generation uint64
 	Recoveries []ID
 	Closed     bool
+	// Roots lists the keys the identity's own keys name as its roots, as far as this query read the chain: the
+	// signer of an authenticated inception, then each successor that a handover by a root already listed names
+	// through an authenticated recovery by the recovery key committed for that root, whether that handover is
+	// complete or waits on a line the reader does not hold. A void handover names nobody. It is sorted, and it is
+	// not the current root: a rival's successor and a replaced root are listed too. It exists for the adapter's
+	// binding test (is this grant's signer a key the identity vouches for?), which must not rest on anything a
+	// stranger can sign. A query that stops at a cap lists the roots it had read by then.
+	Roots []Key
+	// RootsOpen reports that the chain of a recoverable-root identity was not read to its end, so Roots may lack
+	// a later root: a handover is unresolved (a line it needs is not held, or the reader lacks the carried
+	// statement's algorithm), or a cap stopped the walk. Only the identity's own keys, or evidence the reader
+	// lacks, leave a chain open: the walk reads the roots' lines, the statements their handovers carry and name,
+	// and the kept prefix, and nothing a stranger signs is among them. It is false when the chain ended (no
+	// further handover, the identity closed, or rival recoveries retired it) and for every other profile.
+	RootsOpen bool
 }
 
 // Snapshot owns its facts, exposes no mutable internals, and stores no

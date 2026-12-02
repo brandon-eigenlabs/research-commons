@@ -423,6 +423,14 @@ func (e *evaluation) reasons(rs []Reason) {
 	}
 }
 
+// names records a key the identity's own keys name as a root (Result.Roots). It is recorded as the chain is read,
+// so a query that stops at a cap afterwards still reports the roots it had established.
+func (e *evaluation) names(k Key) {
+	if k != "" {
+		e.result.Roots = append(e.result.Roots, k)
+	}
+}
+
 func (e *evaluation) missing(id, from ID, purpose string) {
 	e.add("missing_evidence", Unknown, from, id, purpose)
 	e.result.Dependencies = append(e.result.Dependencies, Dependency{id, from, purpose})
@@ -448,6 +456,8 @@ func (e *evaluation) finish() Result {
 	e.result.Reasons = sortedUnique(e.result.Reasons)
 	e.result.Dependencies = sortedUnique(e.result.Dependencies)
 	e.result.Warnings = sortedUnique(e.result.Warnings)
+	slices.Sort(e.result.Roots)
+	e.result.Roots = slices.Compact(e.result.Roots)
 	return e.result
 }
 

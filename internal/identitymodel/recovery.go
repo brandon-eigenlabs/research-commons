@@ -40,15 +40,6 @@ type generations struct {
 // isRoot reports whether key is or was a root of the identity, as far as the chain was read.
 func (g generations) isRoot(key Key) bool { return g.roots[key] }
 
-// current is the generation whose root administers the identity now: nil when the identity is closed, or when
-// the chain could not be read to its end.
-func (g generations) current() *generation {
-	if g.closed || !g.settled || len(g.gens) == 0 {
-		return nil
-	}
-	return &g.gens[len(g.gens)-1]
-}
-
 // identityGenerations reads the inception's profile and, for a recoverable root, walks the generations, adding
 // to the evaluation what it finds. rootHeld false gives an empty chain: the reasons were added by the caller.
 func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) generations {
@@ -62,6 +53,9 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 	}
 	gens.profile = root.Inception.Profile
 	gens.roots[root.Signer] = true
+	if root.Authentication == Authenticated {
+		e.names(root.Signer)
+	}
 	first := generation{root: root.Signer, pin: root.ID, commitment: root.Inception.Commitment}
 	switch root.Inception.Profile {
 	case FixedRoot:
@@ -82,6 +76,8 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 	}
 	used := map[string]bool{first.commitment: true}
 	cur := first
+	// Open until the chain is read to an end: the unresolved return and a cap's panic both leave it set.
+	e.result.RootsOpen = true
 	for {
 		if len(gens.gens) > e.w.b.lim.Generations {
 			panic(limitHit{LimitGenerations, e.w.b.lim.Generations})
@@ -101,8 +97,10 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 				e.result.Warnings = append(e.result.Warnings, Warning{"void_handover", id, v.why})
 			case Unknown:
 				unresolved = true
+				e.names(v.names)
 				e.add("recovery_unresolved", Unknown, id, v.related, v.why)
 			default:
+				e.names(v.names)
 				if _, seen := effects[v.eff]; !seen {
 					effects[v.eff] = id
 					order = append(order, v.eff)
@@ -114,6 +112,7 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 				e.add("retired_for_good", Denied, effects[eff], root.ID, "two complete recoveries of this root differ: the identity is retired for good (rule 5)")
 			}
 			gens.gens = append(gens.gens, cur)
+			e.result.RootsOpen = false
 			return gens
 		}
 		if unresolved {
@@ -123,6 +122,7 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 		if len(effects) == 0 {
 			gens.gens = append(gens.gens, cur)
 			gens.settled = true
+			e.result.RootsOpen = false
 			return gens
 		}
 		eff := order[0]
@@ -132,6 +132,7 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 		gens.gens = append(gens.gens, cur)
 		if eff.successor == "" {
 			gens.closed, gens.settled = true, true
+			e.result.RootsOpen = false
 			return gens
 		}
 		used[eff.next] = true
@@ -142,11 +143,15 @@ func (s *Snapshot) identityGenerations(e *evaluation, root Fact, rootHeld bool) 
 }
 
 // verdict is one handover's judgement: Denied is void, Unknown is unresolved, Eligible is complete with eff.
+// names is the successor key, set only when the handover is complete or unresolved, never when it is void: by
+// then the carried recovery is authenticated as the committed recovery key's statement for this identity (steps a
+// to d), so the root and the recovery key have both signed over that key as the next root (Result.Roots).
 type verdict struct {
 	status  Status
 	eff     effect
 	why     string
 	related ID
+	names   Key
 }
 
 func void(why string) verdict { return verdict{status: Denied, why: why} }
@@ -180,6 +185,7 @@ func (s *Snapshot) judgeHandover(e *evaluation, cur *generation, f Fact, identit
 		return void("a successor and a next commitment go together")
 	}
 	var succID ID
+	var named Key
 	if sc := r.Successor; sc != nil {
 		if sc.Key == "" || sc.Inception == "" || sc.Commitment == "" {
 			return void("successor is not fully named")
@@ -196,14 +202,14 @@ func (s *Snapshot) judgeHandover(e *evaluation, cur *generation, f Fact, identit
 		sf, ok := e.w.b.read(s, sc.Inception)
 		if !ok {
 			e.result.Dependencies = append(e.result.Dependencies, Dependency{sc.Inception, f.ID, "successor's first line"})
-			return verdict{status: Unknown, related: sc.Inception, why: "the successor's first line is not held"}
+			return verdict{status: Unknown, related: sc.Inception, why: "the successor's first line is not held", names: sc.Key}
 		}
 		e.basis[sf.ID] = true
 		if sf.Authentication != Authenticated || sf.Validity != Understood || sf.Event != SuccessionEvent || sf.Succession == nil ||
 			sf.Seq != 0 || sf.Prev != "" || len(sf.Merges) != 0 || sf.Signer != sc.Key || sf.Succession.Identity != identity {
 			return void("the successor's first line is not its identity_succession for this identity")
 		}
-		succID = sf.ID
+		succID, named = sf.ID, sc.Key
 	}
 	if r.LastGood != "" {
 		if e.w.rootRelation(r.LastGood, cur.root, cur.pin) == outside {
@@ -215,7 +221,7 @@ func (s *Snapshot) judgeHandover(e *evaluation, cur *generation, f Fact, identit
 		case Unknown:
 			p := e.w.chain(r.LastGood, cur.root, cur.pin, "kept prefix")
 			e.proof(p)
-			return verdict{status: Unknown, related: r.LastGood, why: "the last good line or an ancestor of it is not held"}
+			return verdict{status: Unknown, related: r.LastGood, why: "the last good line or an ancestor of it is not held", names: named}
 		}
 		e.proof(e.w.chain(r.LastGood, cur.root, cur.pin, "kept prefix"))
 		probe := generation{root: cur.root, pin: cur.pin, lastGood: r.LastGood}
@@ -232,7 +238,7 @@ func (s *Snapshot) judgeHandover(e *evaluation, cur *generation, f Fact, identit
 			}
 		}
 	}
-	return verdict{status: Eligible, eff: effect{successor: succID, lastGood: r.LastGood, next: r.Next}}
+	return verdict{status: Eligible, eff: effect{successor: succID, lastGood: r.LastGood, next: r.Next}, names: named}
 }
 
 // keptPrefix is the set of ids a replaced root's recovery keeps: its last good line and that line's exact
