@@ -402,8 +402,7 @@ func TestRR15NextRepeatsAUsedCommitment(t *testing.T) {
 }
 
 func TestRR17And28DelegateActsAcrossARecovery(t *testing.T) {
-	conformance.Covers(t, "C-id-62")
-	conformance.Partial(t, "C-id-73", "the approvals' counting at the identity layer; what a collection's view shows for an edition under a voided grant is the resource layer's (issue #285)")
+	conformance.Covers(t, "C-id-62", "C-id-73") // C-id-73's resource half: internal/resolve, TestRecoveryVoidedApproval
 	w := newRW(t)
 	w.inception("R0", "C0")
 	w.delegate("kept")

@@ -1,5 +1,5 @@
 {
-  "status": "Scenario handles of the recoverable-root identity profile (recoverable-root-v1 on rc/2). Handle RR-NN is the registered conformance case C-id-(45+NN) (profile note §10); 'conformance' is that case's harness status (covers, partial or pending) and a test in internal/conformance keeps it equal to what the tests declare. The reader is active and there is no writer (KNOWN-LIMITS L-24): every case is built from signed lines through the rc/2 reader and the admission adapter (internal/identity, recoverable_cases_test.go), with the reference model's own copies as the oracle. A case is covered only when its whole required outcome is checked end to end with signed evidence; the one partial case waits on the resource layer (issue #285).",
+  "status": "Scenario handles of the recoverable-root identity profile (recoverable-root-v1 on rc/2). Handle RR-NN is the registered conformance case C-id-(45+NN) (profile note §10); 'conformance' is that case's harness status (covers, partial or pending) and a test in internal/conformance keeps it equal to what the tests declare. The reader is active and there is no writer (KNOWN-LIMITS L-24): every case is built from signed lines through the rc/2 reader and the admission adapter (internal/identity, recoverable_cases_test.go), with the reference model's own copies as the oracle. A case is covered only when its whole required outcome is checked end to end with signed evidence.",
   "scenarios": [
     {
       "handle": "RR-01",
@@ -304,10 +304,11 @@
       "scenario": "An edition approved by a delegate under a grant that a recovery voids; another under a grant the recovery keeps",
       "schema_vectors": [],
       "isolated_tests": [
-        "internal/identity:TestRR17And28DelegateActsAcrossARecovery"
+        "internal/identity:TestRR17And28DelegateActsAcrossARecovery",
+        "internal/resolve:TestRecoveryVoidedApproval"
       ],
-      "conformance": "partial",
-      "remaining": "Partial: the approvals' counting at the identity layer; what a collection's view shows for an edition under a voided grant is the resource layer's (issue #285)"
+      "conformance": "covers",
+      "remaining": "Covered: the approvals' counting at the identity layer (signed, through the reader and the adapter), and the collection's view through the resolver with the real evaluator: the edition under the voided grant is unauthorized, not contested, current moves back to the kept edition, verify exits 0, and the view names the approval, the grant and the handover (recovery_voided); another delegate approving the same bytes under a kept grant restores it."
     },
     {
       "handle": "RR-29",
