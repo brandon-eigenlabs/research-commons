@@ -28,14 +28,15 @@ type YubiKeyOpener func(reader string) (smartcard.Card, string, error)
 type PINReader func(prompt string) ([]byte, error)
 
 var (
-	yubikeyFlag       = Flag{Name: "yubikey", Help: "sign with a YubiKey's OpenPGP signature key (ed25519 or eip191-secp256k1) instead of a key file; the PIN is asked on the terminal"}
-	yubikeyReaderFlag = Flag{Name: "yubikey-reader", Value: "name", Help: "with --yubikey: the smart-card reader to use (its name, or a part of it) when several cards are attached"}
+	yubikeyFlag        = Flag{Name: "yubikey", Help: "sign with a YubiKey's OpenPGP signature key (ed25519 or eip191-secp256k1) instead of a key file; the PIN is asked on the terminal"}
+	yubikeyReaderFlag  = Flag{Name: "yubikey-reader", Value: "name", Help: "with --yubikey: the smart-card reader to use (its name, or a part of it) when several cards are attached"}
+	yubikeyLastTryFlag = Flag{Name: "yubikey-last-try", Help: "with --yubikey: ask for the PIN although one try is left on the card (a wrong PIN then blocks it); refused otherwise"}
 )
 
 var yubikeyHelp = " With --yubikey the key is the signature key of a YubiKey's OpenPGP applet (drilled by hand on a YubiKey 5C, firmware 5.4.3, macOS arm64, both algorithms; tested against an in-process fake of the applet), " +
 	"reached through the system's smart-card service on macOS (other systems: not built yet). The card's touch policy and PIN policy are read before every signature, " +
 	"and the command warns when touch is off or cached (any program on the host can then sign while the card is attached; touch proves presence, not review) " +
-	"and when the PIN unlocks every signature until the card is unplugged. An eip191-secp256k1 key on firmware before 5.7 is warned about too (Yubico YSA-2024-03): " +
+	"and when the PIN unlocks every signature until the card is reset (this command resets the card when it disconnects, so the next command asks again). With one PIN try left the command refuses unless --yubikey-last-try is given; with none left it refuses before asking. An eip191-secp256k1 key on firmware before 5.7 is warned about too (Yubico YSA-2024-03): " +
 	"treat a card that was out of your hands as a disclosed key. An Ed25519 PAE over " + strconv.Itoa(yubikey.MaxEd25519Message) + " bytes (about 22 members in an edition) is refused before the card is asked. " +
 	"The card has no screen: compare the PAE's sha256 (--expect-pae-sha256) before you touch it. --yubikey, --ledger and --key are exclusive."
 
@@ -100,12 +101,16 @@ func yubikeyWarnings(st *yubikey.State) []string {
 	var w []string
 	switch st.Touch {
 	case yubikey.TouchOff:
-		w = append(w, "touch is off: while the card is attached, any program on this host can sign with it; the card protects the key from being copied and nothing else")
+		off := "touch is off: while the card is attached, any program on this host can sign with it; the card protects the key from being copied and nothing else"
+		if st.TouchNote != "" {
+			off = st.TouchNote + "; " + off
+		}
+		w = append(w, off)
 	case yubikey.TouchCached, yubikey.TouchCachedFixed:
 		w = append(w, "touch is cached: one touch covers every signing request for about 15 seconds, not only the message it was given for")
 	}
 	if st.PINOnce {
-		w = append(w, "the PIN policy is once: one PIN entry unlocks every signature until the card is unplugged (ykman openpgp set-signature-policy always asks for it each time)")
+		w = append(w, "the PIN policy is once: one PIN entry unlocks every signature until the card is reset; this command resets the card when it disconnects, so another program cannot sign on this entry afterwards (ykman openpgp set-signature-policy always asks for it each time)")
 	}
 	if st.Alg == yubikey.AlgSecp256k1 && (st.Firmware[0] < 5 || (st.Firmware[0] == 5 && st.Firmware[1] < 7)) {
 		w = append(w, "this is a secp256k1 (ECDSA) key on firmware "+firmwareText(st)+", before 5.7: Yubico's advisory YSA-2024-03 reports private-key recovery by a side channel with physical possession of the card; treat a card that was lost or out of your hands as a disclosed key (cut its grant), and prefer an Ed25519 key")
@@ -120,7 +125,7 @@ func firmwareText(st *yubikey.State) string {
 func yubikeyObj(y *yubikeySession) *Obj {
 	pin := "always (asked before every signature)"
 	if y.st.PINOnce {
-		pin = "once (until the card is unplugged)"
+		pin = "once (until the card is reset; this command resets it on disconnect)"
 	}
 	return newObj().set("reader", peerV(y.reader)).set("firmware", textV(firmwareText(y.st))).set("applet", textV("OpenPGP, signature key")).
 		set("touch", textV(y.st.Touch)).set("pin_policy", textV(pin)).set("pin_tries_left", intV(int64(y.st.PINTries)))
@@ -133,8 +138,11 @@ func yubikeyProblem(err error, what string) *Problem {
 	if errors.As(err, &se) {
 		p := &Problem{Slug: se.Slug, Title: "the card could not be reached", Class: refusal.Operational, Scope: "yubikey", Detail: se.Detail + "; " + what, Exit: ExitCouldNot,
 			Next: "plug the YubiKey in (its CCID interface enabled), close programs holding it, then run the command again"}
-		if se.Slug == smartcard.Several {
+		switch se.Slug {
+		case smartcard.Several:
 			p.Title, p.Next, p.Exit = "several cards are attached", "name one with --yubikey-reader", ExitDidNotStart
+		case smartcard.NotBuilt:
+			p.Title, p.Next = "the YubiKey connector is not built for this system", "sign the package's PAE bytes with your own tool (package show --pae-out) and run --complete with the signature"
 		}
 		return p
 	}
@@ -240,6 +248,16 @@ func keySignYubiKey(c *Ctx, reader string, pv *pkgView, path, out string, dry bo
 		return nil, 0, &Problem{Slug: "no-terminal", Title: "the PIN is read from a terminal only", Class: refusal.Operational, Scope: "invocation",
 			Detail: "the card's PIN is asked on the terminal and never taken from an argument, the environment or a file; " + none,
 			Next:   "run the command in a terminal", Exit: ExitDidNotStart}
+	}
+	// The tries left decide whether to ask at all: none left is blocked already; one left means a typo blocks it, so
+	// the holder has to say so.
+	if y.st.PINTries == 0 {
+		return nil, 0, yubikeyProblem(&yubikey.Error{Slug: yubikey.PINBlocked, Detail: "the card reports no PIN tries left; nothing was asked"}, none)
+	}
+	if _, lastTry := c.Flag("yubikey-last-try"); y.st.PINTries == 1 && !lastTry {
+		return nil, 0, &Problem{Slug: "pin-last-try", Title: "one PIN try is left on the card", Class: refusal.Policy, Scope: "yubikey",
+			Detail: "a wrong PIN now blocks the card's user PIN (ykman openpgp access unblock-pin, with the admin PIN or reset code, would then be needed); " + none,
+			Next:   "add --yubikey-last-try to be asked anyway, or unblock the PIN first", Exit: ExitDidNotStart}
 	}
 	res := newObj()
 	if c.JSON {

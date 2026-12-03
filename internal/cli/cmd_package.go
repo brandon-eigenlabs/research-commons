@@ -54,7 +54,7 @@ func init() {
 		Run: packageShowCmd})
 	Register(&Command{Name: "key sign", Summary: "sign an external-signing package's PAE bytes with a key file (reads no store)",
 		Flags: []Flag{
-			yubikeyFlag, yubikeyReaderFlag,
+			yubikeyFlag, yubikeyReaderFlag, yubikeyLastTryFlag,
 			{Name: "package", Value: "file", Help: "the package written by --prepare; checked exactly as package show checks it, and refused, nothing written, when any derived member differs"},
 			{Name: "key", Value: "file", Help: "the key file (else $" + KeyEnv + "); its signer must be the package's signer"},
 			ledgerFlag, ledgerPathFlag, ledgerDeviceFlag, ledgerTimeoutFlag,

@@ -91,8 +91,9 @@ type State struct {
 	Alg       string // AlgEd25519 or AlgSecp256k1
 	PublicKey []byte // ed25519: 32 bytes; secp256k1: 65 bytes, uncompressed (04 ‖ x ‖ y)
 	Touch     string
-	PINOnce   bool // the user PIN is verified once per session for any number of signatures (the factory default)
-	PINTries  int  // user PIN tries left
+	TouchNote string // why Touch reads off when the policy could not be read or is unknown; "" when it was read
+	PINOnce   bool   // the user PIN is verified once per session for any number of signatures (the factory default)
+	PINTries  int    // user PIN tries left
 }
 
 // Session is a connected card with the OpenPGP applet selected.
@@ -114,11 +115,15 @@ func NewSession(card smartcard.Card) (*Session, error) {
 
 // cmd sends one APDU (with Le when wantData) and returns the data, or an *Error for any status word but 9000.
 func (s *Session) cmd(cla, ins, p1, p2 byte, data []byte, wantData bool) ([]byte, error) {
+	if len(data) > 255 {
+		return nil, &Error{Slug: TooLong, Detail: "a short command carries at most 255 bytes of data; this one has " + strconv.Itoa(len(data)) + " (a long message is chained in chunks)"}
+	}
 	apdu := []byte{cla, ins, p1, p2}
 	if len(data) > 0 {
 		apdu = append(apdu, byte(len(data)))
 		apdu = append(apdu, data...)
 	}
+	defer clear(apdu) // the command's copy of the data (a PIN among them) does not outlive the exchange
 	if wantData {
 		apdu = append(apdu, 0x00)
 	}
@@ -238,11 +243,15 @@ func (s *Session) State() (*State, error) {
 		return nil, &Error{Slug: BadAnswer, Detail: "the application data has no PIN status"}
 	}
 	st.PINOnce, st.PINTries = pw[0] == 0x01, int(pw[4])
-	if uif, err := s.cmd(0x00, 0xca, 0x00, 0xd6, nil, true); err == nil && len(uif) >= 1 {
-		st.Touch = map[byte]string{0: TouchOff, 1: TouchOn, 2: TouchFixed, 3: TouchCached, 4: TouchCachedFixed}[uif[0]]
-		if st.Touch == "" {
-			st.Touch = "unknown (" + hex.EncodeToString(uif[:1]) + ")"
-		}
+	// The touch policy, read as "off" when it cannot be read or has a value this reader does not know: a policy the
+	// tool cannot vouch for earns the same warning as none, and TouchNote says why.
+	st.Touch = TouchOff
+	if uif, err := s.cmd(0x00, 0xca, 0x00, 0xd6, nil, true); err != nil || len(uif) < 1 {
+		st.TouchNote = "the touch policy could not be read (treated as off)"
+	} else if known := map[byte]string{0: TouchOff, 1: TouchOn, 2: TouchFixed, 3: TouchCached, 4: TouchCachedFixed}[uif[0]]; known == "" {
+		st.TouchNote = "the touch policy has an unknown value " + hex.EncodeToString(uif[:1]) + " (treated as off)"
+	} else {
+		st.Touch = known
 	}
 	pt, ok := tlv(pk, 0x86)
 	switch {

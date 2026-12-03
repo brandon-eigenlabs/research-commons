@@ -22,6 +22,7 @@ const (
 	OtherKey                // a valid signature by another key
 	Garbage                 // 64 bytes that are not a signature
 	ShortSig                // 63 bytes
+	HighS                   // a valid secp256k1 signature with s replaced by n - s (the other half; what the host must normalise)
 )
 
 // Card is the fake. Use New.
@@ -140,6 +141,9 @@ func (c *Card) Transmit(apdu []byte) ([]byte, error) {
 		c.Tries, c.verified = 3, true
 		return ok(), nil
 	case ins == 0x2a && p1 == 0x9e && p2 == 0x9a: // PSO: COMPUTE DIGITAL SIGNATURE
+		if len(c.chain) == 0 {
+			c.Asked++ // a request is counted at its first chunk, so a refusal the host makes before any chunk leaves Asked at 0
+		}
 		c.chain = append(c.chain, data...)
 		if len(c.chain) > c.MaxMessage {
 			c.chain = nil
@@ -150,7 +154,6 @@ func (c *Card) Transmit(apdu []byte) ([]byte, error) {
 		}
 		msg := c.chain
 		c.chain = nil
-		c.Asked++
 		if !c.verified {
 			return sw(0x69, 0x82), nil // the PIN is checked before a touch is waited for (#270)
 		}
@@ -182,6 +185,15 @@ func (c *Card) sign(msg []byte) []byte {
 		priv := secp256k1.PrivKeyFromBytes(key)
 		compact := ecdsa.SignCompact(priv, msg, false) // v ‖ r ‖ s; the card answers r ‖ s
 		sig = compact[1:]
+		if c.Form == HighS {
+			// the same signature with s := n - s: still valid under ECDSA, not the low-s form the tool stores
+			var sc secp256k1.ModNScalar
+			sc.SetByteSlice(sig[32:64])
+			sc.Negate()
+			var b [32]byte
+			sc.PutBytes(&b)
+			copy(sig[32:64], b[:])
+		}
 	}
 	switch c.Form {
 	case Garbage:
@@ -209,7 +221,7 @@ func (c *Card) appData() []byte {
 		copy(fp, bytes.Repeat([]byte{0xab}, 20))
 	}
 	tl := func(tag byte, v []byte) []byte { return append([]byte{tag, byte(len(v))}, v...) }
-	disc := append(append(tl(0xc1, attr), tl(0xc4, []byte{pw, 0x7f, 0x7f, 0x7f, byte(c.Tries), 0x00, 0x03})...), tl(0xc5, fp)...)
+	disc := append(append(tl(0xc1, attr), tl(0xc4, []byte{pw, 0x7f, 0x7f, 0x7f, byte(c.Tries), 0x00, 0x02}) /* PW1 tries at byte 4; the admin count (byte 6) differs on purpose, so a reader taking the wrong offset is caught */ ...), tl(0xc5, fp)...)
 	return append([]byte{0x6e, 0x81, byte(len(disc) + 3), 0x73, 0x81, byte(len(disc))}, disc...)
 }
 

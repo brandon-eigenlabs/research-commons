@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/research-common/research-commons/internal/canon"
+	"github.com/research-common/research-commons/internal/conformance"
 	"github.com/research-common/research-commons/internal/smartcard"
 	"github.com/research-common/research-commons/internal/yubikey"
 	"github.com/research-common/research-commons/internal/yubikey/yubikeytest"
@@ -88,6 +89,7 @@ func TestYubiKeyShow(t *testing.T) {
 // TestYubiKeySignFlow: an inception prepared for the card's key is signed on the card and completed; the store's
 // reader verifies it. Both algorithms.
 func TestYubiKeySignFlow(t *testing.T) {
+	conformance.Partial(t, "C-id-40", "the YubiKey connector (key sign --yubikey) signs an identity's inception through the package against an in-process fake of the OpenPGP applet, for both algorithms, each committed line verified by the reader's own rule; a physical card is drilled by hand (#270), not by a test")
 	for _, alg := range []string{yubikey.AlgEd25519, yubikey.AlgSecp256k1} {
 		card := yubikeytest.New("flow-" + alg)
 		card.Alg = alg
@@ -121,6 +123,7 @@ func TestYubiKeySignFlow(t *testing.T) {
 // TestYubiKeySignRefusals: every refusal writes nothing; a refused PIN is exit 1, a device failure exit 3, a request
 // that cannot start exit 2.
 func TestYubiKeySignRefusals(t *testing.T) {
+	conformance.Partial(t, "C-id-40", "every YubiKey connector failure (another card's key, no terminal, a wrong PIN, no touch, a signature by another key, the card removed, a key file beside --yubikey) writes no signature and appends nothing; against an in-process fake only")
 	card := yubikeytest.New("refuse")
 	signer := cardSigner(t, card)
 	store := drillStore(t)

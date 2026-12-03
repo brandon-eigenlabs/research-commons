@@ -17,7 +17,7 @@ var errNotTerminal = errors.New("the PIN is read from a terminal only: standard 
 
 // readPIN reads a line from the terminal with echo turned off (a card's PIN, #270 condition 3). Standard input must be
 // a terminal; nothing is prompted otherwise. The terminal's mode is restored on every exit path: a return, and
-// SIGINT, SIGTERM or SIGHUP while the PIN is being typed (restored, then the signal is delivered again with its
+// SIGINT, SIGTERM, SIGHUP or SIGQUIT while the PIN is being typed (restored, then the signal is delivered again with its
 // default action, so the command ends as it would have).
 func readPIN(prompt string) ([]byte, error) {
 	fd := int(os.Stdin.Fd())
@@ -31,7 +31,11 @@ func readPIN(prompt string) ([]byte, error) {
 	restore := func() { unix.IoctlSetTermios(fd, ioctlSetTermios, old) }
 
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	// A stop (Ctrl-Z) would leave the terminal with echo off while the process sleeps, and the PIN would echo on
+	// resume if the mode were restored; it is ignored while the PIN is typed.
+	signal.Ignore(syscall.SIGTSTP)
+	defer signal.Reset(syscall.SIGTSTP)
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {

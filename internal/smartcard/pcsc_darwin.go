@@ -56,6 +56,7 @@ const (
 	shareShared       = 2
 	protocolT0T1      = 3
 	leaveCard         = 0
+	resetCard         = 1 // SCARD_RESET_CARD: the card is reset on disconnect, so a PIN verified under the "once" policy is forgotten
 	errNoService      = 0x8010001d
 	errNoReaders      = 0x8010002e
 	errNoSmartcard    = 0x8010000c
@@ -154,6 +155,12 @@ type pcscCard struct {
 	ctx, h int32
 	send   ioRequest
 	closed bool
+	// transmitting counts the SCardTransmit calls in flight. They run outside the lock (a command may wait for a touch,
+	// and an interrupt's Close must not wait behind it), so while any runs the handle and the context stay open;
+	// Close marks the card closed and leaves the disconnect to the last transmit to finish, as the Ledger port does
+	// with its writes (#253).
+	transmitting int
+	released     bool
 }
 
 func (c *pcscCard) Transmit(apdu []byte) ([]byte, error) {
@@ -169,6 +176,7 @@ func (c *pcscCard) transmit(apdu []byte) ([]byte, error) {
 		c.mu.Unlock()
 		return nil, &Error{Slug: Transmit, Detail: "the card was closed"}
 	}
+	c.transmitting++
 	h, send := c.h, c.send
 	c.mu.Unlock()
 	resp := make([]byte, 65538)
@@ -176,6 +184,12 @@ func (c *pcscCard) transmit(apdu []byte) ([]byte, error) {
 	r := call7(fnSCardTransmit, uintptr(h), uintptr(unsafe.Pointer(&send)), uintptr(unsafe.Pointer(&apdu[0])), uintptr(len(apdu)), 0,
 		uintptr(unsafe.Pointer(&resp[0])), uintptr(unsafe.Pointer(&rl)))
 	runtime.KeepAlive(apdu)
+	c.mu.Lock()
+	c.transmitting--
+	if c.closed && c.transmitting == 0 {
+		c.release()
+	}
+	c.mu.Unlock()
 	if r != 0 {
 		detail := "the command could not be carried to the card (" + code(r) + ")"
 		if r == errRemoved || r == errServiceStopped {
@@ -197,7 +211,19 @@ func (c *pcscCard) Close() error {
 		return nil
 	}
 	c.closed = true
-	call(fnSCardDisconnect, uintptr(c.h), leaveCard)
-	call(fnSCardReleaseContext, uintptr(c.ctx))
+	if c.transmitting == 0 {
+		c.release()
+	}
 	return nil
+}
+
+// release disconnects the card, resetting it (SCARD_RESET_CARD, so a PIN verified under the "once" policy does not
+// stay verified for the next program), and releases the context. Under the lock; idempotent.
+func (c *pcscCard) release() {
+	if c.released {
+		return
+	}
+	c.released = true
+	call(fnSCardDisconnect, uintptr(c.h), resetCard)
+	call(fnSCardReleaseContext, uintptr(c.ctx))
 }

@@ -108,12 +108,14 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   recovering `v` against the card's key), as `--ledger` does (#270). It reads no store; the package is checked as
   `package show` checks it, the card's key must be the package's signer, `--expect-pae-sha256` is honoured, the PIN is
   asked on the terminal with echo off (never from a pipe, an argument, the environment or a file; the terminal's mode is
-  restored on every exit, a signal included), an Ed25519 PAE over 3,072
+  restored on every exit, a signal included, and the process cannot be suspended while the PIN is typed), refused before
+  it is asked when the card has no PIN tries left and, unless `--yubikey-last-try` is given, when it has one; the card is
+  reset on disconnect, so a PIN verified once does not outlive the command. An Ed25519 PAE over 3,072
   bytes is refused before the card is asked (commands are chained, so the card's own buffer is the limit), and the
   signature is verified by the reader's own rule before anything is written. It warns, and still signs, when touch is
   off or cached, when the PIN policy is once, and for a secp256k1 key on firmware before 5.7 (Yubico YSA-2024-03); a
   request the card waited on for a touch is reported as no touch. The card is reached through the system's smart-card
-  service without cgo (macOS; other systems: not built yet). Drilled by hand on a YubiKey 5C, firmware 5.4.3, macOS
+  service without cgo (macOS; other systems: not built yet, and `--yubikey` says so, pointing at `--pae-out`). Drilled by hand on a YubiKey 5C, firmware 5.4.3, macOS
   arm64: an `--as` edition, an inception and a grant signed on the card for each algorithm. KNOWN-LIMITS L-07 names both connectors.
   `golang.org/x/sys` becomes a direct dependency for the terminal's echo; it was already in `go.mod` through
   `x/crypto`, so no module is added. No change to any byte, package or exit code of an existing command.
