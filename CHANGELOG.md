@@ -11,6 +11,14 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Added
 
+- `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,
+  build, and the result of eight fixed steps), generated from one report file per run in `docs/hardware-reports/`. It
+  records observations, not support. A test checks every report's fields and verifies the signed line a report may
+  carry. An issue form takes reports from people who would rather not open a pull request, and `docs/RELEASING.md`
+  gains step 11: a release that changes a hardware connector runs the drill again. The test also ties a report's steps
+  to its route and checks its date, commit and the kind of its signed line. Documentation and a test only: no
+  command changes.
+
 - The reader evaluates the recoverable-root identity profile (`recoverable-root-v1` on `rc/2`,
   `docs/DESIGN-notes-recoverable-root-identity.md` §5): an `identity_inception` that commits to a recovery key, and the
   kinds `identity_succession`, `identity_recovery` and `identity_handover`. A handover carries the signed recovery
