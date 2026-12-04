@@ -116,6 +116,29 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Fixed
 
+- `revoke --complete` of a hard revocation prepared as an `rc-signing-package/2` package could complete over a log
+  that had moved, cutting the lines signed since, when the package's `log_tips` had been edited to the store's
+  current tips (reported by Brandon Curtis, #305). `log_tips` is not signed, and a hard revocation's place, merges
+  and `last_good` come from its signed envelope, so the statement rebuilt identically and the tips comparison was
+  the only check: an edited package behaved as `--escrowed` without the flag. `revoke --complete` and `rotate
+  --complete` now first check that the line the signed envelope extends is still a tip of the signer's log held
+  here (a first-line key event needs a store with no line of the key), and refuse `stale-prepare`, exit 1, nothing
+  appended, otherwise. This check reads only the signed statement and the store. A package prepared at a tip, on a log that
+  did not move, completes as before, byte for byte. One thing that used to complete is now refused: a hard
+  revocation prepared on purpose below a tip (`--prepare --prev <an earlier line>`), whose signed bytes are the same
+  as an overtaken one's; it is published with `--complete --escrowed`, which lists what it cuts; soft revocations and rotations were already refused in this case
+  and still are. One case is left, described in `docs/DESIGN-notes-signing-package-v2.md` §4.2: a branch that
+  arrives below an unchanged head, with `log_tips` edited to include it, still completes and lists the branch among
+  the lines that stop counting, because the signed statement is the same as an honest package's on that forked log.
+  New conformance cases C-core-210 and C-core-211.
+- `revoke --complete --escrowed` now accepts `--dry-run`: it lists the lines that would stop counting and writes
+  nothing, so they can be read before the one write (#305).
+- `revoke --complete` and `rotate --complete` read the key-event package once. A `log_tips` that is not an array of
+  statement ids is refused as a bad package, exit 2, where it could have stopped the command with an internal
+  error had the file changed between two reads (#305). Tests now run the package-format check (PKG-03) through
+  `revoke --complete` and `rotate --complete`, and `key sign --expect-pae-sha256` on an `rc-signing-package/2`
+  package.
+
 - `internal/hdkey` zeroes two kinds of copy it used to leave for the garbage collector: the temporary private key
   that secp256k1 builds to get a public key, and the phrase and salt byte copies made for PBKDF2. The phrase itself is
   a Go string and cannot be zeroed; the code says so. The unused loop counter in `Derive` is gone. The package
