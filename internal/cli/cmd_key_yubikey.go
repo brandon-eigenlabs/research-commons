@@ -190,14 +190,23 @@ func awaitCard(c *Ctx, y *yubikeySession, exchange func() error) error {
 		return err
 	case name := <-signals:
 		stop()
-		y.close()
+		y.close() // marks the card closed; the request in flight disconnects and resets the card when the card answers
+		if c.Env.Stderr != nil {
+			io.WriteString(c.Env.Stderr, "commons: interrupted; waiting for the card to give up the request so it can be reset (at most "+yubikeyInterruptWait.String()+")\n")
+		}
 		select {
 		case <-done:
-		case <-time.After(interruptCloseWait):
+			return &yubikey.Error{Slug: "yubikey-interrupted", Detail: "the command was interrupted (" + name + ") while the card waited; the card answered, and its connection was closed with a reset"}
+		case <-time.After(yubikeyInterruptWait):
+			return &yubikey.Error{Slug: "yubikey-interrupted", Detail: "the command was interrupted (" + name + ") while the card waited, and the card has not answered; its connection closes, without a reset by this command, when the process exits"}
 		}
-		return &yubikey.Error{Slug: "yubikey-interrupted", Detail: "the command was interrupted (" + name + ") while the card waited, and closed its connection to the card"}
 	}
 }
+
+// yubikeyInterruptWait bounds how long an interrupted command waits for a request the card holds (a touch it waits
+// for) to end. A smart-card request cannot be cancelled, so the card is only reset once it answers; a YubiKey gives
+// up a touch after about 15 seconds.
+var yubikeyInterruptWait = 20 * time.Second
 
 // keyShowYubiKey is key show --yubikey: the signature key's signer, read from the card, with what the card's policies
 // mean for it.
@@ -286,7 +295,7 @@ func keySignYubiKey(c *Ctx, reader string, pv *pkgView, path, out string, dry bo
 	if verr != nil {
 		return nil, 0, yubikeyProblem(verr, none)
 	}
-	if c.Env.Stderr != nil && y.st.Touch != yubikey.TouchOff {
+	if c.Env.Stderr != nil && (y.st.Touch != yubikey.TouchOff || y.st.TouchNote != "") { // a policy the tool could not read may still ask
 		io.WriteString(c.Env.Stderr, "commons: touch the card now if it blinks (it waits about 15 seconds)\n")
 	}
 	var signature string

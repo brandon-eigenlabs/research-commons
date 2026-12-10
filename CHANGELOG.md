@@ -114,7 +114,10 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   bytes is refused before the card is asked (commands are chained, so the card's own buffer is the limit), and the
   signature is verified by the reader's own rule before anything is written. It warns, and still signs, when touch is
   off or cached, when the PIN policy is once, and for a secp256k1 key on firmware before 5.7 (Yubico YSA-2024-03); a
-  request the card waited on for a touch is reported as no touch. The card is reached through the system's smart-card
+  request the card waited on for a touch is reported as no touch; an interrupt while the card waits marks the card closed and
+  waits for it to answer (a YubiKey gives up a touch after about 15 seconds; a smart-card request cannot be cancelled), so
+  the disconnect and its reset are this command's. A touch policy the card will not give, or gives with an unknown value,
+  is treated as off, with the reason in the warning, and the touch cue is still printed. The card is reached through the system's smart-card
   service without cgo (macOS; other systems: not built yet, and `--yubikey` says so, pointing at `--pae-out`). Drilled by hand on a YubiKey 5C, firmware 5.4.3, macOS
   arm64: an `--as` edition, an inception and a grant signed on the card for each algorithm. KNOWN-LIMITS L-07 names both connectors.
   `golang.org/x/sys` becomes a direct dependency for the terminal's echo; it was already in `go.mod` through

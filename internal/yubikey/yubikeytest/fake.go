@@ -38,6 +38,11 @@ type Card struct {
 	Touch byte
 	// Touched: the holder touches the card when it asks (false: a request under a touch policy fails with 6600).
 	Touched bool
+	// HoldTouch: a request under a touch policy that is not touched blocks, as a card waiting for a touch does, until
+	// the card is closed; it then fails with 6600. For the interrupt path.
+	HoldTouch bool
+	// TouchUnreadable: the UIF data object cannot be read (6a88), so the host must treat the policy as unknown.
+	TouchUnreadable bool
 	// PINAlways: the PIN must be presented before every signature (PW1 status byte 00); else once per session.
 	PINAlways bool
 	// PIN is the user PIN; Tries the tries left.
@@ -60,11 +65,12 @@ type Card struct {
 	// Signed counts the signatures the card made; Asked the signing requests it received.
 	Signed, Asked int
 	closed        bool
+	holdDone      chan struct{} // closed when the card is closed, releasing a held touch
 }
 
 // New is a card with an Ed25519 key from seed, touch off, the factory PIN policy (once) and PIN 123456.
 func New(seed string) *Card {
-	return &Card{Alg: "ed25519", Seed: seed, Firmware: [3]byte{5, 4, 3}, PIN: "123456", Tries: 3, MaxMessage: 3072}
+	return &Card{Alg: "ed25519", Seed: seed, Firmware: [3]byte{5, 4, 3}, PIN: "123456", Tries: 3, MaxMessage: 3072, holdDone: make(chan struct{})}
 }
 
 func (c *Card) scalar() []byte {
@@ -116,6 +122,9 @@ func (c *Card) Transmit(apdu []byte) ([]byte, error) {
 	case ins == 0xca && p1 == 0x00 && p2 == 0x6e: // application data
 		return ok(c.appData()...), nil
 	case ins == 0xca && p1 == 0x00 && p2 == 0xd6: // UIF
+		if c.TouchUnreadable {
+			return sw(0x6a, 0x88), nil
+		}
 		return ok(c.Touch, 0x20), nil
 	case ins == 0x47 && p1 == 0x81: // read the signature key's public key
 		if c.Alg == "" {
@@ -158,6 +167,12 @@ func (c *Card) Transmit(apdu []byte) ([]byte, error) {
 			return sw(0x69, 0x82), nil // the PIN is checked before a touch is waited for (#270)
 		}
 		if c.Touch != 0 && !c.Touched {
+			if c.HoldTouch {
+				done := c.holdDone
+				c.mu.Unlock()
+				<-done // the card waits for a touch until it is closed
+				c.mu.Lock()
+			}
 			return sw(0x66, 0x00), nil
 		}
 		if c.Alg == "" {
@@ -228,7 +243,10 @@ func (c *Card) appData() []byte {
 // Close closes the card; it is idempotent.
 func (c *Card) Close() error {
 	c.mu.Lock()
-	c.closed = true
+	if !c.closed {
+		c.closed = true
+		close(c.holdDone)
+	}
 	c.mu.Unlock()
 	return nil
 }
@@ -236,6 +254,9 @@ func (c *Card) Close() error {
 // Reopen lets a closed card be used again by the next test step (a fresh session).
 func (c *Card) Reopen() {
 	c.mu.Lock()
+	if c.closed {
+		c.holdDone = make(chan struct{})
+	}
 	c.closed, c.verified, c.chain = false, false, nil
 	c.mu.Unlock()
 }
