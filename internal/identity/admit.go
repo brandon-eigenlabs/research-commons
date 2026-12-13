@@ -492,6 +492,30 @@ func InRootVocabulary(st *wire.Statement) bool {
 	return identitymodel.InRootVocabulary(translate(&c, false).Event)
 }
 
+// InRecoverableRootVocabulary is InRootVocabulary for a root of a recoverable-root identity
+// (identitymodel.InProfileRootVocabulary), for a caller that has no inception in hand: a successor root is known by
+// its own first line, its identity_succession, and only a recoverable-root identity has successors.
+func InRecoverableRootVocabulary(st *wire.Statement) bool {
+	if st == nil || st.Status != wire.Valid {
+		return false
+	}
+	c := *st
+	c.Verified = true
+	return identitymodel.InProfileRootVocabulary(identitymodel.RecoverableRoot, translate(&c, false).Event)
+}
+
+// SuccessionOf returns the identity st offers its signer to as a successor root: st is a verified, valid
+// identity_succession at seq 0 that names an identity (recoverable-root note §4). It says what the key signed, not
+// that the identity follows it: a recovery and a handover decide that. A writer and a label that ask only "has this
+// key dedicated itself as a root?" may rest on it, because nobody but the key's holder can sign it.
+func SuccessionOf(st *wire.Statement) (string, bool) {
+	if st == nil || st.Kind != "identity_succession" || st.Seq != 0 || !st.Verified || st.Status != wire.Valid || st.Body == nil {
+		return "", false
+	}
+	id := idText(st.Body, "identity")
+	return id, id != ""
+}
+
 // InIdentityRootVocabulary is InRootVocabulary for the identity whose inception is inception: the inception's profile
 // decides (identitymodel.InProfileRootVocabulary), so a recoverable-root identity's root may also sign its handover and
 // a fixed-root identity's root may not. An inception that does not read valid, or whose profile this build does not

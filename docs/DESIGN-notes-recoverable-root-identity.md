@@ -353,7 +353,10 @@ sees the secret of the first.
 so a key that has signed anything can never recover. The tool refuses what it can see: `recovery new` makes
 a fresh key and never takes an existing one; `identity new --recovery`, and the `next` of a recovery, refuse
 a commitment that matches any key the store holds a line of (the root, an earlier root, the successor, a
-delegate, a key of another identity). `recovery check` and `show <identity>` warn when the key behind the
+delegate, a key of another identity). `identity recover` refuses it before the recovery key signs, with
+`--prepare` as when signing with a key file (`recovery-key-has-log`, naming the key). With `--complete` the
+recovery key has signed already, and it signs once, so the same finding is a warning and the signed recovery
+is published: refusing there would leave a signed recovery that cannot be replaced. `recovery check` and `show <identity>` warn when the key behind the
 commitment in force has a log. The one exception is the recovery itself: when the key has signed its
 `identity_recovery` of this identity at `seq` 0 (between `identity recover` and `identity handover`), they say a
 recovery by this key is held and that the current root's handover completes it, and after the handover `show`
@@ -447,6 +450,8 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
     the tool refuses to prepare one.
   - The tool also refuses to prepare a recovery whose new root is a key the identity has committed to as a
     recovery key, the next one included (RR-31), or whose next commitment repeats a used one (RR-15).
+  - It refuses as well a next commitment to a key the store holds a line of (§7.2). No reader voids that
+    recovery; it would complete and leave the identity with a recovery key that can never recover.
   - Before anything is signed, the command lists every root line that would stop counting and, beside each
     grant, how many acts held in the store depend on it.
 - **After a recovery,** destroy the used recovery key and every backup of it (rule 5 and §3: the old pair
@@ -466,6 +471,25 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
   used recovery key and every copy of it to be destroyed after a recovery. Wiping a device is one act that
   can be checked. A phrase on paper may have copies its holder has forgotten. Where the choice exists, that
   is a reason to hold the recovery key on a device. It is not a requirement (§9).
+- **A new root is dedicated from its first line.** The fixed-root note's rule (its §3: one ordinary statement
+  by the root ends the identity) holds for every root, and a successor's lineage starts at its
+  `identity_succession`: a reader scans the root in force from that line on, so an ordinary statement the
+  key signed before the handover counts against the identity from the handover on, by when it may have left
+  the store that wrote it. The tool's writers therefore refuse an ordinary statement by a key whose first line in the
+  store is its `identity_succession`, from that line on and whether or not a recovery names the key yet
+  (`root-ordinary-line`, exit 1, nothing signed, the identity named). `identity succession` says so when
+  it signs the line (`dedicated`), and so does the review line of its signing package, so the holder learns
+  it then and not at the first refusal. The rule rests on the key's own
+  first line, so no one else can bar a key this way; a key that signed a succession no recovery ever
+  adopts stays barred in that store, because a recovery can name a held succession at any later time
+  without a new signature by that key. A new root should be a fresh key in any case (§7.2). `hub check`
+  labels such a line in a change, in words that do not call the key the identity's root: anyone can sign
+  a succession. `show <identity>` and `show <root key>` list under `ordinary_root_lines` the lines of the
+  root readers scan, which after a recovery is the successor. A replaced root's lines outside the kept
+  prefix are not listed, because they change no reader's answer (§5); the writer still refuses them.
+  Once such a line by the root in force has left the store, what restores the identity is a further
+  recovery, replacing that root, whose last good line is before it (`none` when the line follows the
+  succession directly).
 - **Recovery is not prevention.** Until a recovery is published and has reached a reader, a stolen root
   acts as the identity for that reader. A resource that must not accept a single stolen key at all still
   needs more than one controller subject.

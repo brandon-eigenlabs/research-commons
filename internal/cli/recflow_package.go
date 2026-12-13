@@ -147,7 +147,7 @@ func reviewOfRecovery(sum *canon.Object, signer string) listV {
 	}
 	switch str("action") {
 	case actionSuccession:
-		return texts("make " + signer + " the next root of identity " + str("identity") + "; this is " + signer + "'s first line, and a key is an identity's root at most once")
+		return texts("make " + signer + " the next root of identity " + str("identity") + "; this is " + signer + "'s first line, and a key is an identity's root at most once; from this line on the key signs only identity statements, whether or not a recovery names it")
 	case actionRecovery:
 		var l listV
 		if _, closed := sum.Members["successor"].(canon.Null); closed {

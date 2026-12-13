@@ -147,10 +147,32 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   the store's local directory (`local/recovery-prepared/`, never transported: `pull` of a store directory or archive
   skips every regular file under `local/` and lists it under `skipped`, exit 0, and `hub check` refuses one committed
   to a hub, C-core-218; the record is created `0600` in a `0700` directory, C-core-219): preparing again for the same identity and
-  generation gives back the same package for the same inputs and refuses other inputs until `--discard-prepared` (signing directly with `--key`, `--ledger` or a typed phrase
-  while a package is recorded is held to the same rule);
+  generation gives back the same package for the same inputs and refuses other inputs until `--discard-prepared` (signing directly with `--key`
+  while a package is recorded is held to the same rule; a device or a typed phrase signs the package, with `key sign`);
   once the recovery key's statement is held, no other recovery is prepared. Completing a held recovery again changes
   nothing. New conformance cases C-core-194, C-core-196, C-core-197, C-core-198, C-core-203 and C-core-204.
+
+- A new root is dedicated from its first line (`docs/DESIGN-notes-recoverable-root-identity.md` §7.4). The writers'
+  guard against ordinary statements by an identity's root now also refuses a key whose first line in the store is its
+  `identity_succession`: from that line on, before any recovery names the key and after the handover
+  (`root-ordinary-line`, exit 1, nothing signed, the identity named). Before this, a successor root could sign an
+  `authored` and every reader holding it read the identity's acts unknown. The rule rests on the key's own first
+  line, so only the key's holder can bring it about; a key that signed a succession no recovery adopts stays barred in
+  that store, since a recovery can name a held succession at any later time. `identity succession` says this when it
+  signs the line (a `dedicated` member, in a dry run too), and the review line of its signing package says it as well. `show <identity>` and `show <root key>` list under `ordinary_root_lines` the lines of the root readers
+  scan, which after a recovery is the successor; a replaced root's lines outside the kept prefix change no reader's
+  answer and are no longer listed. `hub check` labels a successor's ordinary line in a change, in words that do not
+  call the key the identity's root (anyone can sign a succession). `identity recover` refuses a next commitment to a
+  key the store holds a line of (`recovery-key-has-log`, exit 1, naming the key), as `identity new --recovery` does
+  for the first commitment: such a key can never recover. With `--complete`, when the recovery key has signed
+  already, the same finding is a warning and the recovery is published. New conformance cases C-core-231 to
+  C-core-234.
+
+- Reading a phrase at the terminal (`recovery check`, `recovery new`, `recovery commitment`, `key sign --phrase`):
+  the signal handler is installed before echo is turned off, so an interrupt in that window no longer leaves the
+  terminal without echo; SIGQUIT restores the terminal as SIGINT, SIGTERM and SIGHUP do; and a stop from the
+  keyboard (Ctrl-Z) is ignored while the phrase is typed, so the shell is never handed a terminal with echo off. On a
+  system the build has no terminal support for, these commands say so instead of "not an interactive terminal".
 
 - `rc-signing-package/2` reads the three recovery statements of the recoverable-root profile
   (`docs/DESIGN-notes-signing-package-v2.md` §5.2, §6): `package show`, `key sign` (with a key file or `--ledger`) and

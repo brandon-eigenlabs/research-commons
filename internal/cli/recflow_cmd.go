@@ -31,6 +31,8 @@ func init() {
 		Help: "Signs an identity_succession (rc/2) with --key (or $" + KeyEnv + "), the new root R′ of a " + wire.RecoverableRootProfile + " identity, as the first line of that key's log. " +
 			"It is the first of the three statements of a recovery: then the recovery key signs the identity_recovery naming this line (commons identity recover), then the current root signs the handover carrying it (commons identity handover). " +
 			"Held alone it changes no answer: R′ is no root until a handover naming it is held. " +
+			"It dedicates the key all the same: from this line on the key signs only identity statements, and this store's writers refuse an ordinary statement by it (root-ordinary-line), whether or not a recovery ever names it, " +
+			"because a recovery can name this line at any later time and an ordinary statement in the new root's log stops the identity's delegates' acts from counting. The output says so (dedicated). Use a key made for this purpose. " +
 			"The key must be fresh (a key with any line in this store is refused, exit 1), and it must not be a key the identity has committed to as a recovery key (RR-31, exit 1). A key that another identity held here commits to as its recovery key is signed with a warning naming that identity: a commitment needs only a key's address, so it is no reason to refuse. " +
 			"The identity must be held and be a recoverable-root identity (exit 3 when it is not held, exit 1 when it is not recoverable)." + extHelp})
 	rflags := append(slices.Clone(writerFlags), extFlags...)
@@ -70,8 +72,9 @@ func init() {
 		Help: "Signs an identity_recovery (rc/2) with the identity's recovery key C, as that key's first and only line: it names the successor root R′ (whose identity_succession must be held), the current root's last good line, and the commitment to the next recovery key; or, with --close, no successor. " +
 			"Held alone it changes no answer: the current root's handover carrying it completes the recovery (commons identity handover). " +
 			"Before anything is signed, it refuses (exit 1, nothing written) every recovery a reader would read as void: the key's commitment is not the one in force for the identity's current generation (a wrong derivation path, an earlier generation's key), the kept prefix holds a raw key event or a root line outside the vocabulary (RR-19, RR-25), the successor is or was a root (RR-26), the recovery key is or was a root or is the successor (RR-30), the successor is a key the identity has committed to as a recovery key, its own next one included (RR-31), the next commitment repeats a used one (RR-15). " +
+			"It also refuses, the same way, a next commitment to a key this store holds a line of (recovery-key-has-log): no reader voids that recovery, but a recovery key signs at seq 0, so the identity would be left with a recovery key that can never recover. With --complete the recovery key has signed already, so the same finding is a warning and the recovery is published. " +
 			"It lists every line of the current root that would stop counting and, beside each grant, how many acts held here depend on it. " +
-			"A recovery key signs once: with --prepare the package is recorded in this store, and preparing again for the same identity and generation gives back the same package for the same inputs and refuses different ones (exit 1) until --discard-prepared; signing directly (--key, --ledger, a typed phrase) while a package is recorded is held to the same rule: the recorded inputs go ahead, different ones are refused until --discard-prepared; once the recovery key's statement is held, nothing discards it and no other recovery is prepared. " +
+			"A recovery key signs once: with --prepare the package is recorded in this store, and preparing again for the same identity and generation gives back the same package for the same inputs and refuses different ones (exit 1) until --discard-prepared; signing directly with a key file (--key; a device or a typed phrase signs the package, with commons key sign) while a package is recorded is held to the same rule: the recorded inputs go ahead, different ones are refused until --discard-prepared; once the recovery key's statement is held, nothing discards it and no other recovery is prepared. " +
 			"Before the recovery key signs it asks for confirmation that the new root and the next recovery key are backed up (--backed-up; refused, exit 2, when it cannot ask)." + extHelp})
 }
 
@@ -189,6 +192,13 @@ func (v *view) recflowIdentity(ident string) (*rfChain, *rfGen, *Problem) {
 
 // --- identity succession ---------------------------------------------------------------------------------------
 
+// successionDedicated is what identity succession says about the key that signs it (recoverable-root note §7.4): the
+// writers refuse an ordinary statement by it from this line on (rootLineRefused), and the holder is told when the
+// line is signed, not at the first refusal.
+const successionDedicated = "from this line on this key signs only identity statements: this store's writers refuse an ordinary statement by it (authored, holds, retracts and the like), " +
+	"whether or not a recovery ever names it, because a recovery can name this line at any later time and one ordinary statement in the new root's log stops the identity's delegates' acts from counting. " +
+	"For ordinary statements use another key"
+
 func identitySuccessionCmd(c *Ctx) (*Obj, int, error) {
 	p := c.Prep.(*recflowPrep)
 	signer := p.key.Key.Signer()
@@ -227,6 +237,7 @@ func identitySuccessionCmd(c *Ctx) (*Obj, int, error) {
 		return nil, 0, prob
 	}
 	out := newObj().set("identity", refV(p.identity)).set("successor", refV(signer)).set("succession", refV(sts[0].st.ID)).
+		set("dedicated", textV(successionDedicated)).
 		set("next", textV("the recovery key signs the recovery naming it: commons identity recover --identity "+p.identity+" --last-good <id|none> --successor "+signer+" --successor-inception "+sts[0].st.ID+" --next <key>"))
 	// A key that ANOTHER held identity commits to as its recovery key: a warning, not a refusal, because a commitment
 	// needs only the key's address (recoverable-root note §7.2). The identity's own commitments are refused above:
@@ -327,6 +338,25 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 				"change the recovery's inputs (recoverable-root note §7.3: which last good line to name)", vd.peer)
 		}
 	}
+	// The next recovery key must be a key with no log (recoverable-root note §7.2), as identity new --recovery
+	// requires of the first: it signs its one statement at seq 0. No reader voids a recovery for this (a reader
+	// cannot know which key a commitment hides), so the recovery would complete and leave the identity with a
+	// recovery key that can never recover, at the cost of this key's one signature. Asked after the void checks
+	// above, so a commitment the identity has used (RR-15) or the successor's own (RR-31) keeps its own refusal.
+	//
+	// With --complete the recovery key has signed already, and it signs once: refusing now would leave the owner
+	// with a signed recovery this tool will not publish and no second one to sign (a different recovery by the same
+	// key retires the identity, rule 5). So the completed recovery is published with a warning instead. This is
+	// reached only when the key got its line between --prepare, which refuses, and --complete.
+	var nextWarn string
+	if prob := v.recflowCheckNext(p.next); prob != nil {
+		if x := extOf(c); x == nil || x.key.env == nil {
+			return nil, 0, prob
+		}
+		nextWarn = "the next commitment is the commitment to " + prob.Peer + ", a key this store now holds a line of: a recovery key signs its one statement at seq 0, " +
+			"so after this recovery the identity has no recovery key that works. The recovery key has signed, and it signs once, so this recovery is completed all the same: " +
+			"once it is handed over, a stolen or lost root cannot be replaced, and the identity's holder should plan for that (cut and re-grant under a new identity while the root is still held)"
+	}
 	body, prob := v.recflowRecoveryBody(p)
 	if prob != nil {
 		return nil, 0, prob
@@ -349,6 +379,9 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 	if tipNote != "" {
 		warns = append(warns, tipNote)
 	}
+	if nextWarn != "" {
+		warns = append(warns, nextWarn)
+	}
 	gen := len(ch.gens) - 1
 	x := extOf(c)
 	completing := x != nil && x.key.env != nil
@@ -360,7 +393,8 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 		}
 		rec = r
 	}
-	// signing directly (a key file, a device, a typed phrase) is held to the same one-prepared-recovery rule
+	// signing directly (--key: a device or a typed phrase signs the package, with key sign) is held to the same
+	// one-prepared-recovery rule
 	var discarded string
 	if !preparing(c) && !completing {
 		d, prob := recflowDirect(c, p, gen, cur.pin, signer, body)
@@ -428,6 +462,23 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 		}
 	}
 	return res, code, rerr
+}
+
+// recflowCheckNext refuses a next commitment that matches a key this store holds a line of: the identity's root or
+// an earlier root, a delegate, a key of another identity (idnewCheckCommitment's rule for the commitment a recovery
+// writes). nil when next is "" (--close names none). The key is named: it has a log here, so nothing is disclosed.
+func (v *view) recflowCheckNext(next string) *Problem {
+	if next == "" {
+		return nil
+	}
+	key, ok := v.idnewStoreCommitments()[next]
+	if !ok {
+		return nil
+	}
+	return identityRefused("recovery-key-has-log", "refused: the next recovery key already has a log",
+		"the next commitment is the commitment to "+key+", a key this store holds a line of; a recovery key signs its one statement at seq 0, so a key with any line can never recover: "+
+			"from this recovery on the identity would have no recovery key that works, and the recovery key in force signs once",
+		"option --next", idnewGetCommitment+" (a key that has signed nothing), then run again with it as --next or --next-commitment", key)
 }
 
 // probErr is a *Problem as an error, nil for nil (a nil *Problem in an error interface is not nil).

@@ -134,6 +134,63 @@ func TestRootOrdinaryLineLabel(t *testing.T) {
 			noLabel(t, res)
 		})
 	}
+
+	// A successor root is a root by its own first line, its identity_succession (C-core-234): its ordinary line is
+	// labelled with the identity it names, whether the succession is in the base or arrives in the same change; its
+	// describes is in the root vocabulary and carries no label. The label rests on the held succession: a key that
+	// signed none carries no label for the same line.
+	t.Run("a successor root's ordinary line", func(t *testing.T) {
+		conformance.Covers(t, "C-core-234")
+		w, h := newIDWorld(), newHub(t, "")
+		w.inception(h)
+		p, l := w.put("S", "R2", "rc/2", "identity_succession", obj("identity", w.ids["I"]))
+		h.write(p, l)
+		h.commit("base: the identity and a successor's first line")
+		h.branch("successor-line")
+		p, l = w.put("R2.d", "R2", "rc/1", "describes", obj("about", obj("statement", w.ids["I"]), "note", "the new root's note"))
+		h.write(p, l)
+		py, ly := w.put("R2.y", "R2", "rc/1", "authored", w.authored("the successor's own bytes"))
+		h.write(py, ly)
+		w.workerGenesis(h, "V")
+		h.commit("a describes and an authored by the successor; another key's authored")
+		// The wording is the successor's own: anyone can sign a succession naming any identity, so the label says
+		// what the key signed and when the line would matter, never that the key is the identity's root.
+		wantOffered := func(res *Result, path, ident, id string) {
+			t.Helper()
+			r := verdict(t, res, path)
+			if r.Verdict != gate.Admitted || !r.HasLabel(gate.LabelRootOrdinaryLine) || res.Exit() != 0 {
+				t.Fatalf("%s: %s, labels %v, exit %d\n%s", path, r.Verdict, r.Labels, res.Exit(), res.Render())
+			}
+			for _, l := range r.Labels {
+				if l.Token != gate.LabelRootOrdinaryLine {
+					continue
+				}
+				if !strings.Contains(l.Detail, ident) || !strings.Contains(l.Detail, id) || !strings.Contains(l.Detail, "identity_succession") ||
+					!strings.Contains(l.Detail, "if a recovery of that identity names this key") || strings.Contains(l.Detail, "signed by the root of identity") {
+					t.Fatalf("%s: the successor's label: %q", path, l.Detail)
+				}
+			}
+		}
+		res := h.check("main")
+		wantOffered(res, py, w.ids["I"], w.ids["R2.y"])
+		for _, r := range res.Results {
+			if r.Path != py && r.HasLabel(gate.LabelRootOrdinaryLine) {
+				t.Fatalf("%s is labelled: %v", r.Path, r.Labels)
+			}
+		}
+
+		// the succession and the ordinary line in one change
+		w2, h2 := newIDWorld(), newHub(t, "")
+		w2.inception(h2)
+		h2.commit("base: the identity")
+		h2.branch("both")
+		p, l = w2.put("S", "R2", "rc/2", "identity_succession", obj("identity", w2.ids["I"]))
+		h2.write(p, l)
+		py, ly = w2.put("R2.y", "R2", "rc/1", "authored", w2.authored("signed right after the succession"))
+		h2.write(py, ly)
+		h2.commit("a succession and an authored by the same key")
+		wantOffered(h2.check("main"), py, w2.ids["I"], w2.ids["R2.y"])
+	})
 }
 
 // TestLocalRecordCommitted: C-core-218. A store's local record (local/, never transported) committed to a hub change

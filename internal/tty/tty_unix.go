@@ -8,6 +8,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Supported reports whether this build can tell a terminal and turn its echo off.
+const Supported = true
+
+// sigStop is the keyboard's stop signal, ignored while a secret is read.
+const sigStop = unix.SIGTSTP
+
 func isTerminal(f *os.File) bool {
 	if f == nil {
 		return false

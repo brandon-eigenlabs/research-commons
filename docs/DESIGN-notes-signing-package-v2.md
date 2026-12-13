@@ -454,8 +454,8 @@ built so that a second, different one is never made by accident:
   same (same successor, `last_good` and next commitment), and refuses when they differ (exit 1, naming the
   recorded package). Before C has signed, the recorded package can be discarded by an explicit option, since an
   unsigned package binds nobody.
-- **Signing directly is held to the same rule.** `identity recover` with the recovery key on the store's machine
-  (a key file, a device, a typed phrase) reads the same record: the recorded inputs go ahead, since two
+- **Signing directly is held to the same rule.** `identity recover` with the recovery key in a key file on the
+  store's machine (`--key`; a device or a typed phrase signs the package, with `key sign`) reads the same record: the recorded inputs go ahead, since two
   signatures over one effect are no rivals (RR-07), and different inputs are refused, exit 1, naming the recorded
   package, unless the holder says with the same explicit option that the recorded package was never signed. A
   package on its way to the offline machine and a direct signature of something else are the accident this
@@ -492,7 +492,7 @@ the envelope's `rc`), because the same kind is a different statement in each maj
 | `approve` | `kind` (`edition` or `withdraw_approval`), `major`, `resource`, `edition` (the edition id the signature approves or withdraws: for an `edition`, computed from its body under the envelope's major; for a `withdraw_approval`, its `body.edition`), `predecessors` (an `edition`'s, else `null`), `controllers` and `rule` (an `edition`'s `contents`, when the edition carries them; else `null`) | "approve edition E of resource R as the bare key S" / "withdraw S's approval of edition E"; when `controllers` is not null: "this edition sets who controls the resource" and the set |
 | `revoke` | `major`, `reason`, `reason_class` (`hard` or `soft`, by the wire note's rule: an unknown token is `hard`), `last_good` (`null` when absent), `merges` (the envelope's, `[]` when none), `tips` (= the package's `log_tips`) | "revoke the key S: every line of S outside this revocation's history stops counting, for every reader that holds it; this cannot be undone"; hard: "only last_good and its history keep counting" (`last_good` null: "no line of S counts any more"); soft: "S's history keeps counting" |
 | `rotate` | `major`, `successor`, `merges`, `tips` | "retire the key S and name SUCCESSOR as its successor: S signs nothing more that counts; the successor inherits no claims; this cannot be undone" |
-| `succession` | `identity`, `root` (the signer: the new root R′) | "make S the next root of identity I; this is S's first line, and a key is an identity's root at most once" |
+| `succession` | `identity`, `root` (the signer: the new root R′) | "make S the next root of identity I; this is S's first line, and a key is an identity's root at most once; from this line on the key signs only identity statements, whether or not a recovery names it" |
 | `recovery` | `identity`, `last_good`, `successor` (key), `successor_inception` (D′), `next_commitment` (or `null` when the identity is closed) | "as the recovery key of I: replace its root with SUCCESSOR, keep the current root's lines up to LAST_GOOD and void every other one, whenever signed"; "this key signs one recovery: if this one is not completed, destroy the signature file and every copy"; `successor` null: "close the identity: its kept history counts; nothing new can be administered" |
 | `handover` | `identity`, `recovery` (the carried statement's id), `recovery_signer`, `recovery_commitment` (computed, §5.2), and the carried statement's `last_good`, `successor`, `successor_inception`, `next_commitment` | "as the current root of I: hand I over under the recovery above"; "compare recovery_commitment with the commitment recorded at setup"; "a second, different recovery of this root retires I for good" |
 

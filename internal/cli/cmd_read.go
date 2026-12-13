@@ -215,7 +215,7 @@ func (v *view) showStatement(id string) (*Obj, bool) {
 		}
 	}
 	if st.Kind == "identity_inception" && st.Seq == 0 && st.Verified && st.Status == wire.Valid {
-		if rl := v.rootLinesObj(st.Signer, id); rl != nil {
+		if rl := v.rootLinesObj(id, ""); rl != nil {
 			o.set("ordinary_root_lines", rl)
 		}
 		if io := v.idnewShowIdentity(st); io != nil {

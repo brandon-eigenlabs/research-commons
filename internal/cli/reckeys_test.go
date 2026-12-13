@@ -334,3 +334,30 @@ func TestRecoveryPositions(t *testing.T) {
 		t.Fatalf("%v %v", p, err)
 	}
 }
+
+// noTermSupport is the terminal of a build with no terminal support for its system (internal/tty on Windows):
+// nothing is a terminal to it, and it says so through Supported.
+type noTermSupport struct{ fakeTerm }
+
+func (*noTermSupport) Supported() bool { return false }
+
+// TestTerminalNotBuilt: on a build with no terminal support, a command that needs the terminal says that this
+// build has none for this system. "standard input is not a terminal" would be false at a real console there.
+func TestTerminalNotBuilt(t *testing.T) {
+	wd := t.TempDir()
+	for _, args := range [][]string{{"recovery", "commitment"}, {"recovery", "new"}} {
+		term := &noTermSupport{}
+		r := runTermI(wd, term, nil, args...)
+		if r.code != ExitDidNotStart || !strings.Contains(r.stderr+r.stdout, "terminal-required") ||
+			!strings.Contains(r.stderr+r.stdout, "not built for this system") || strings.Contains(r.stderr+r.stdout, "standard input is not a terminal") {
+			t.Fatalf("%v: %d\n%s%s", args, r.code, r.stdout, r.stderr)
+		}
+		if term.secrets+term.plain != 0 || term.shown.Len() != 0 {
+			t.Fatalf("%v: the terminal was used", args)
+		}
+	}
+	// a build with support that is not at a terminal keeps the old message
+	if r := runTerm(wd, &fakeTerm{in: false, out: true}, nil, "recovery", "commitment"); !strings.Contains(r.stderr+r.stdout, "standard input is not a terminal") {
+		t.Fatalf("with support, piped: %s%s", r.stdout, r.stderr)
+	}
+}

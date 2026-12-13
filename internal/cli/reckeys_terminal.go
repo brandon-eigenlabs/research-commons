@@ -43,6 +43,12 @@ func needTerminal(c *Ctx, out bool, why string) (Terminal, *Problem) {
 	if t != nil {
 		in, o = t.Interactive()
 	}
+	if s, ok := t.(interface{ Supported() bool }); ok && !s.Supported() {
+		// not "standard input is not a terminal": at a real console on such a system that would be false
+		return nil, usage("terminal-required", "this needs an interactive terminal, and this build has no terminal support for this system",
+			"reading a line with echo off is not built for this system; "+why+"; nothing was done", "invocation",
+			"run this step on Linux, macOS or a BSD; the other commands work here", "")
+	}
 	if !in || (out && !o) {
 		side := "standard input is not a terminal"
 		if in {

@@ -112,7 +112,7 @@ func TestRecflowPackageSummaries(t *testing.T) {
 		"handover": {"action", "identity", "last_good", "major", "next_commitment", "recovery", "recovery_commitment", "recovery_signer",
 			"successor", "successor_inception"},
 	}
-	review := map[string]string{"succession": "the next root of identity", "recovery": "this key signs one recovery",
+	review := map[string]string{"succession": "from this line on the key signs only identity statements", "recovery": "this key signs one recovery",
 		"close": "close the identity", "handover": "compare recovery_commitment"}
 	for name, x := range recflowDrafts(t, k) {
 		p := buildPkg(t, 2, x.d, x.key, nil)

@@ -1,7 +1,10 @@
 // Package tty is the terminal the recovery-key commands talk to: whether standard input and standard output are
 // terminals, and reading one line with echo off. It is the only place the tool changes a terminal's mode, and it
-// restores the mode on every path: a normal return, an error, and SIGINT, SIGTERM or SIGHUP while the line is read
-// (the signal is then delivered again with the default handling, so the process ends as it would have).
+// restores the mode on every path: a normal return, an error, and SIGINT, SIGTERM, SIGHUP or SIGQUIT while the line
+// is read (the signal is then delivered again with the default handling, so the process ends as it would have).
+// The signals are watched before the mode is changed, so there is no moment with echo off and nobody watching. A
+// stop from the keyboard (Ctrl-Z, SIGTSTP) is ignored while the line is read: stopping there would hand the shell a
+// terminal with echo off.
 //
 // Only echo is turned off: line editing and the interrupt keys keep working, so Ctrl-C still ends the read.
 package tty
@@ -30,6 +33,10 @@ type Terminal struct {
 // Std is the process's own terminal.
 func Std() *Terminal { return &Terminal{In: os.Stdin, Out: os.Stdout, Err: os.Stderr} }
 
+// Supported reports whether this build has terminal support for the system it runs on (Supported). Where it has
+// none, Interactive answers false for a real console too.
+func (t *Terminal) Supported() bool { return Supported }
+
 // Interactive reports whether standard input and standard output are terminals.
 func (t *Terminal) Interactive() (in, out bool) {
 	return isTerminal(t.In), isTerminal(t.Out)
@@ -52,14 +59,20 @@ func (t *Terminal) ReadSecret(prompt string) (string, error) {
 	if !isTerminal(t.In) {
 		return "", ErrNotTerminal
 	}
+	// Watch first, then change the mode: a signal that arrives between the two finds the watcher already there.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	signal.Ignore(sigStop)
 	restore, err := echoOff(fd)
 	if err != nil {
+		signal.Stop(sigs)
+		signal.Reset(sigStop)
 		return "", err
 	}
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan struct{})
+	finished := make(chan struct{})
 	go func() {
+		defer close(finished)
 		select {
 		case s := <-sigs:
 			restore()
@@ -72,9 +85,11 @@ func (t *Terminal) ReadSecret(prompt string) (string, error) {
 		}
 	}()
 	defer func() {
-		signal.Stop(sigs)
 		close(done)
+		<-finished // the watcher is gone before the mode is restored here: restore is never run by two at once
+		signal.Stop(sigs)
 		restore()
+		signal.Reset(sigStop)
 	}()
 	io.WriteString(t.Err, prompt)
 	line, err := readLine(t.In)
