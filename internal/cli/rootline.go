@@ -26,8 +26,9 @@ var rootLineGuard = true
 // keyRoot is one identity a key is a root of, as far as the key's own first lines say: it signed the identity's
 // inception (inception set), or its own identity_succession for it (a successor root, or a key offered as one).
 type keyRoot struct {
-	identity  string
-	inception *wire.Statement // nil for a successor
+	identity   string
+	inception  *wire.Statement // nil for a successor
+	succession string          // a successor's identity_succession, its first line; "" for an inception's signer
 }
 
 // keyRoots lists the identities signer is a root of by its own first lines held in the store: the valid
@@ -43,7 +44,7 @@ func keyRoots(s *store.Store, signer string) ([]keyRoot, error) {
 		if st.Kind == "identity_inception" && st.Seq == 0 && st.Verified && st.Status == wire.Valid {
 			incs = append(incs, keyRoot{identity: id, inception: st})
 		} else if ident, ok := identity.SuccessionOf(st); ok {
-			succs = append(succs, keyRoot{identity: ident})
+			succs = append(succs, keyRoot{identity: ident, succession: id})
 		}
 	}
 	byID := func(a, b keyRoot) int { return strings.Compare(a.identity, b.identity) }

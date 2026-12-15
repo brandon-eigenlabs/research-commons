@@ -490,6 +490,19 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
   Once such a line by the root in force has left the store, what restores the identity is a further
   recovery, replacing that root, whose last good line is before it (`none` when the line follows the
   succession directly).
+- **`show` says that a root was replaced, and what follows.** An identity's id never changes, so a reader
+  who looks only at an act's answer cannot see that the key administering the identity is a different one.
+  When a recovery has replaced the root, closed the identity or retired it, or a handover of the root
+  cannot be judged, `show <identity>` lists every generation's root under `root_generations`, oldest
+  first: its first line, the handover that replaced it, the last good line kept, and a meaning in words.
+  A replaced root's lines up to the last good line still count, and a grant it issued there stays a grant
+  of the identity; every other line it signs counts for nothing, and it issues no grant and no cut. The
+  root in force is the one readers scan. `show <key>` gives the same for a key that is or was a root
+  (`root_of`), and for a key that has only signed a succession it says that the key is no root of the
+  identity and is dedicated all the same. An identity no recovery has touched prints none of this. It is
+  the reading of the statements held: a reader that does not hold a handover still reads the earlier root
+  as in force, and a recovery the store does not hold is not ruled out. The word is "replaced" and not
+  "rotated": a `rotate_key` is a raw key event, and one on a root's lineage retires the identity (§5).
 - **Recovery is not prevention.** Until a recovery is published and has reached a reader, a stolen root
   acts as the identity for that reader. A resource that must not accept a single stolen key at all still
   needs more than one controller subject.

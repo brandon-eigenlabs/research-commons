@@ -168,6 +168,16 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   already, the same finding is a warning and the recovery is published. New conformance cases C-core-231 to
   C-core-234.
 
+- `show` says that a recovery replaced an identity's root, and what follows from it
+  (`docs/DESIGN-notes-recoverable-root-identity.md` §7.4). `show <identity>` adds `root_generations` when a recovery
+  has replaced the root, closed the identity or retired it, or when a handover of the root cannot be judged here:
+  every generation's root, oldest first, with its first line, the handover that replaced it, the last good line kept,
+  and a meaning in words (`replaced:`, `closed:`, `in force:`, `retired for good:`, `not established here:`). `show
+  <key>` adds `root_of` for a key that is or was such a root, and for a key that has only signed an
+  `identity_succession` it says the key is no root and is dedicated all the same (`offered:`). Both say that the
+  identity's id never changes and that this is the reading of the statements held. An identity no recovery has
+  touched, and a fixed-root identity, print neither, so their output is unchanged (C-core-235).
+
 - Reading a phrase at the terminal (`recovery check`, `recovery new`, `recovery commitment`, `key sign --phrase`):
   the signal handler is installed before echo is turned off, so an interrupt in that window no longer leaves the
   terminal without echo; SIGQUIT restores the terminal as SIGINT, SIGTERM and SIGHUP do; and a stop from the

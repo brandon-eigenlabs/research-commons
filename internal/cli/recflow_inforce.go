@@ -143,7 +143,7 @@ func recflowChainWalk(h rfHeld, ident string) (*rfChain, bool) {
 			c.gens = append(c.gens, cur)
 			return c, true
 		}
-		if len(c.unresolved) > 0 || len(effects) == 0 || len(c.gens) > 64 {
+		if len(c.unresolved) > 0 || len(effects) == 0 || len(c.gens) >= rootGensLimit {
 			c.gens = append(c.gens, cur)
 			return c, true
 		}
