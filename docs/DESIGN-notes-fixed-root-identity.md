@@ -1267,7 +1267,7 @@ major), not a profile change.
 The 45 scenario handles of §9 are registered conformance cases, one to one: handle `ID-NN` is case `C-id-NN`.
 The conformance harness reads them from this table, like the bitcoin-time profile's supplementary cases. They are
 cases **of this candidate profile**: the reader is active and the writer is the simple-path commands
-(`identity new|grant|cut`, `publish --as --grant`); the one hardware connector is the Ledger Ethereum app through the package. A case is checked
+(`identity new|grant|cut`, `publish --as --grant`); the hardware connectors are the Ledger Ethereum app and a YubiKey's OpenPGP applet, each through the package. A case is checked
 through the commands over `rc/2` lines written by those commands or signed by the test builders, or at the layers below
 (the rc/2 reader, the admission adapter and the reference model); a case whose remaining outcome needs a connector, a
 consumer that does not exist yet or a custody drill stays partial. A case is covered only when its whole required outcome is checked by a signed,
