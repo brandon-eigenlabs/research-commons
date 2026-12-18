@@ -678,6 +678,7 @@
         "internal/cli:TestPackageShowKeySignEndToEnd",
         "internal/cli:TestYubiKeyLongPAERefusedBeforeTheCard",
         "internal/cli:TestYubiKeySignFlow",
+        "internal/cli:TestYubiKeySignPackage2",
         "internal/cli:TestYubiKeySignRefusals"
       ],
       "conformance": "covers",

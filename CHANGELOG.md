@@ -119,7 +119,10 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   the disconnect and its reset are this command's. A touch policy the card will not give, or gives with an unknown value,
   is treated as off, with the reason in the warning, and the touch cue is still printed. The card is reached through the system's smart-card
   service without cgo (macOS; other systems: not built yet, and `--yubikey` says so, pointing at `--pae-out`). Drilled by hand on a YubiKey 5C, firmware 5.4.3, macOS
-  arm64: an `--as` edition, an inception and a grant signed on the card for each algorithm. KNOWN-LIMITS L-07 names both connectors,
+  arm64: an `--as` edition, an inception and a grant signed on the card for each algorithm. An `rc-signing-package/2` package (a bare
+  key's `edition` or `withdraw_approval`, a key's own `revoke_key` or `rotate_key`) goes through the same check and is signed on the
+  card the same way: tested against a fake of the applet for both algorithms (`TestYubiKeySignPackage2`), not drilled on a card.
+  KNOWN-LIMITS L-07 names both connectors,
   and `docs/HARDWARE-COMPATIBILITY.md` and the hardware report form name `--yubikey` beside `--ledger` as the connector route
   (no YubiKey run on that route is reported yet).
   `golang.org/x/sys` becomes a direct dependency for the terminal's echo; it was already in `go.mod` through

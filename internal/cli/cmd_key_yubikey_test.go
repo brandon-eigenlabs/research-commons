@@ -11,6 +11,7 @@ import (
 	"github.com/research-common/research-commons/internal/canon"
 	"github.com/research-common/research-commons/internal/conformance"
 	"github.com/research-common/research-commons/internal/smartcard"
+	"github.com/research-common/research-commons/internal/wire"
 	"github.com/research-common/research-commons/internal/yubikey"
 	"github.com/research-common/research-commons/internal/yubikey/yubikeytest"
 )
@@ -117,6 +118,99 @@ func TestYubiKeySignFlow(t *testing.T) {
 		if f := runIn(store, nil, "fsck", "--json"); f.code != ExitOK {
 			t.Fatalf("%s fsck: %d %s", alg, f.code, f.stdout)
 		}
+	}
+}
+
+// TestYubiKeySignPackage2: key sign --yubikey reads the package as key sign does, so since #302 the card also signs
+// rc-signing-package/2, a bare key's own statements. The card's key, the one controller of an rc/1 collection,
+// approves an edition and withdraws the approval (publish --prepare without --as), then revokes itself (revoke
+// --prepare); on a second store it rotates itself (rotate --prepare). Each package is /2, is signed with one request
+// to the card and is completed; the committed line is the package's statement, read back by the store's reader as a
+// valid line of the card's key; the edition becomes current and the withdrawal ends that; fsck is clean. Both
+// algorithms.
+func TestYubiKeySignPackage2(t *testing.T) {
+	conformance.Partial(t, "C-id-40", "the YubiKey connector (key sign --yubikey) signs rc-signing-package/2 packages against an in-process fake of the OpenPGP applet, for both algorithms: a bare controller key's edition approval and its withdraw_approval, a revoke_key and a rotate_key, each completed and its committed line verified by the reader's own rule; the lines are not compared byte for byte with direct signing (no key file holds the fake's key), and none of this is drilled on a physical card")
+	for _, alg := range []string{yubikey.AlgEd25519, yubikey.AlgSecp256k1} {
+		t.Run(alg, func(t *testing.T) {
+			card := yubikeytest.New("package2-" + alg)
+			card.Alg = alg
+			signer := cardSigner(t, card)
+			dir := t.TempDir() // the signing machine: the card and no store
+			pin := "123456"
+			// viaCard prepares cmd on store for the card's key, signs the package on the card, completes it, and returns
+			// the package and the statement id.
+			viaCard := func(store, name, kind string, cmd ...string) (*canon.Object, string) {
+				t.Helper()
+				pp, sigF := filepath.Join(dir, name+".pkg"), filepath.Join(dir, name+".sig")
+				if r := runIn(store, nil, append(append([]string{}, cmd...), "--prepare", pp, "--signer", signer, "--json")...); r.code != ExitOK {
+					t.Fatalf("%s --prepare: %d %s", name, r.code, r.stdout)
+				}
+				pkg := readPkg(t, pp)
+				if pkg.Members["format"] != canon.String(SigningPackageFormat2) {
+					t.Fatalf("%s is not prepared as %s: %s", name, SigningPackageFormat2, canon.Encode(pkg.Members["format"]))
+				}
+				asked, signed := card.Asked, card.Signed
+				if r := runYubiKey(dir, card, &pin, "key", "sign", "--package", pp, "--yubikey", "--out", sigF, "--json"); r.code != ExitOK || card.Asked != asked+1 || card.Signed != signed+1 || !exists(sigF) {
+					t.Fatalf("%s key sign --yubikey: %d (asked %d, signed %d)\n%s%s", name, r.code, card.Asked-asked, card.Signed-signed, r.stdout, r.stderr)
+				}
+				if r := runIn(store, nil, cmd[0], "--complete", pp, "--signature", sigF, "--json"); r.code != ExitOK {
+					t.Fatalf("%s --complete: %d %s", name, r.code, r.stdout)
+				}
+				id := string(pkg.Members["statement"].(canon.String))
+				st, err := wire.ReadStored([]byte(lineOf(t, store, id)))
+				if err != nil || st.Status != wire.Valid || !st.Verified || st.Signer != signer || st.Alg != alg || st.Kind != kind {
+					t.Fatalf("%s: the committed line is not a valid %s of the card's key: %v %+v", name, kind, err, st)
+				}
+				return pkg, id
+			}
+			current := func(store, gid string) canon.Value {
+				t.Helper()
+				return members(t, jsonOf(t, runIn(store, nil, "show", gid, "--json")), "resource_view").Members["current"]
+			}
+
+			// a collection whose one controller is the card's key; a key file publishes the genesis, which has no package route
+			store := drillStore(t)
+			pubF, _ := newKeyFile(t, t.TempDir(), alg)
+			g := drillWrite(t, dir, "g.json", `{"kind":"genesis","body":{"type":"collection","name":"card","controllers":["`+signer+`"],"rule":{"any_one":true}}}`)
+			r := runIn(store, nil, "publish", "--draft", g, "--key", pubF, "--ts", "2026-11-18T00:00:00Z", "--json")
+			if r.code != ExitOK {
+				t.Fatalf("genesis: %d %s", r.code, r.stdout)
+			}
+			gid := firstID(t, jsonOf(t, r))
+
+			ed := drillWrite(t, dir, "e.json", `{"kind":"edition","body":{"resource":"`+gid+`","predecessors":["`+gid+`"],"contents":{"members":[{"content":"sha256:`+strings.Repeat("d", 64)+`","role":"dataset"}],"selection":"curated"}}}`)
+			pkg, _ := viaCard(store, "edition", "edition", "publish", "--draft", ed, "--ts", "2026-11-19T00:00:00Z")
+			sum := pkg.Members["summary"].(*canon.Object)
+			eid := sum.Members["edition"]
+			if sum.Members["action"] != canon.String("approve") || current(store, gid) != eid {
+				t.Fatalf("the card's approval did not make its edition current: summary %s, current %s", canon.Encode(sum), canon.Encode(current(store, gid)))
+			}
+
+			wd := drillWrite(t, dir, "w.json", `{"kind":"withdraw_approval","body":{"resource":"`+gid+`","edition":"`+string(eid.(canon.String))+`"}}`)
+			_, wid := viaCard(store, "withdraw", "withdraw_approval", "publish", "--draft", wd, "--ts", "2026-11-20T00:00:00Z")
+			if current(store, gid) != canon.String(gid) {
+				t.Fatalf("after the card's withdrawal the genesis is not current again: %s", canon.Encode(current(store, gid)))
+			}
+
+			pkg, _ = viaCard(store, "revoke", "revoke_key", "revoke", "--reason", "key_compromise", "--last-good", wid, "--ts", keTS)
+			if sum := pkg.Members["summary"].(*canon.Object); sum.Members["action"] != canon.String("revoke") || sum.Members["reason_class"] != canon.String("hard") {
+				t.Fatalf("revoke summary: %s", canon.Encode(sum))
+			}
+
+			// a rotation retires the key as a revocation does, so it is the key's first line on a store of its own
+			store2 := drillStore(t)
+			_, succ := newKeyFile(t, t.TempDir(), alg)
+			pkg, _ = viaCard(store2, "rotate", "rotate_key", "rotate", "--successor", succ, "--ts", keTS)
+			if sum := pkg.Members["summary"].(*canon.Object); sum.Members["action"] != canon.String("rotate") || sum.Members["successor"] != canon.String(succ) {
+				t.Fatalf("rotate summary: %s", canon.Encode(sum))
+			}
+
+			for _, s := range []string{store, store2} {
+				if f := runIn(s, nil, "fsck", "--json"); f.code != ExitOK {
+					t.Fatalf("fsck: %d %s", f.code, f.stdout)
+				}
+			}
+		})
 	}
 }
 
