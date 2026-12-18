@@ -337,14 +337,15 @@ func administrative(f *identitymodel.Fact, st *wire.Statement) {
 }
 
 // recovery reads an identity_recovery body best-effort (recoverable-root note §4): the successor's commitment is
-// computed here from its key's signer string, so the model can refuse a root the identity has committed to as a
-// recovery key (RR-31) without knowing how commitments are made.
+// computed here from its key and the algorithm its key form belongs to (a successor is named by key alone), so the
+// model can refuse a root the identity has committed to as a recovery key (RR-31) without knowing how commitments
+// are made.
 func recovery(b *canon.Object) *identitymodel.Recovery {
 	r := &identitymodel.Recovery{Identity: identitymodel.ID(idText(b, "identity")), LastGood: identitymodel.ID(idText(b, "last_good"))}
 	if so := object(b, "successor"); so != nil {
 		if k := text(so, "key"); k != "" {
 			r.Successor = &identitymodel.Successor{Key: identitymodel.Key(k), Inception: identitymodel.ID(idText(so, "inception")),
-				Commitment: wire.RecoveryCommitment(k)}
+				Commitment: wire.KeyCommitment(k)}
 		}
 	}
 	if nv, ok := b.Get("next"); ok {
@@ -364,11 +365,15 @@ func recovery(b *canon.Object) *identitymodel.Recovery {
 // the algorithm); its validity from the reader's status. A handover whose carried member did not parse as a
 // statement is Invalid at the reader and never reaches here with a nil statement, but a nil is still read as
 // nothing, never as a statement.
+//
+// It only reports: the commitment is computed whether or not the signature could be checked, so that the model
+// compares it with the commitment in force before it looks at Authentication (identitymodel's judgeHandover, which
+// states the rule and is where a new check belongs).
 func carried(c *wire.Statement) identitymodel.Carried {
 	if c == nil {
 		return identitymodel.Carried{Authentication: identitymodel.RejectedSignature, Validity: identitymodel.Invalid}
 	}
-	out := identitymodel.Carried{ID: identitymodel.ID(c.ID), Signer: identitymodel.Key(c.Signer), Commitment: wire.RecoveryCommitment(c.Signer),
+	out := identitymodel.Carried{ID: identitymodel.ID(c.ID), Signer: identitymodel.Key(c.Signer), Commitment: wire.RecoveryCommitment(c.Alg, c.Signer),
 		Seq: uint64(c.Seq), Prev: identitymodel.ID(c.Prev)}
 	for _, m := range c.Merges {
 		out.Merges = append(out.Merges, identitymodel.ID(m))

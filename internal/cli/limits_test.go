@@ -575,7 +575,7 @@ var limits = []limit{
 	},
 	{
 		id:  "L-24",
-		gap: "The recoverable-root identity profile (`recoverable-root-v1`) is read and not written: the reader evaluates such an identity, its recoveries and its generations (`docs/DESIGN-notes-recoverable-root-identity.md` §5, conformance cases C-id-46 to C-id-76), but no command creates a `recoverable-root-v1` inception, a recovery key or its commitment, or any of `identity_succession`, `identity_recovery` and `identity_handover`. `identity new` writes `fixed-root-v1` only. Readers ship one release before writers, as for the fixed-root profile",
+		gap: "The recoverable-root identity profile (`recoverable-root-v1`) is read and not written: the reader evaluates such an identity, its recoveries and its generations (`docs/DESIGN-notes-recoverable-root-identity.md` §5, conformance cases C-id-46 to C-id-77), but no command creates a `recoverable-root-v1` inception, a recovery key or its commitment, or any of `identity_succession`, `identity_recovery` and `identity_handover`. `identity new` writes `fixed-root-v1` only. Readers ship one release before writers, as for the fixed-root profile",
 		sources: []limitSource{
 			{file: "docs/DESIGN-notes-recoverable-root-identity.md", says: "No command writes a `recoverable-root-v1` inception"},
 			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-24"},
@@ -590,6 +590,69 @@ var limits = []limit{
 			ok := r.code == ExitDidNotStart && strings.Contains(r.stdout, "unknown-option") && storeBytes(t, h.store) == before &&
 				strings.Contains(help, wire.FixedRootProfile) && !strings.Contains(help, wire.RecoverableRootProfile)
 			return ok, r.stdout
+		},
+	},
+	{
+		id:  "L-26",
+		gap: "A signing package's `log_tips` are not signed, so the holder's signature on a hard `revoke_key` does not say which tips of the log they reviewed. When a branch of the key arrives below the line the revocation extends, after it was signed, whoever runs `revoke --complete` can edit `log_tips` to list the new tip and the revocation completes, cutting that branch; the branch is always listed in `stop_counting`, and nobody gains authority, but the signer did not review it (#305). A log that moved past the prepared line is refused whatever `log_tips` say",
+		sources: []limitSource{
+			{file: "docs/DESIGN-notes-signing-package-v2.md", says: "Telling the two apart needs something the holder signs that names the reviewed tips."},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-26"},
+		},
+		probe:  "a hard `revoke_key` prepared at the one tip and signed; a branch arrives below it: `revoke --complete` is `stale-prepare`, exit 1; with `log_tips` edited to both tips it completes and lists the branch in `stop_counting`; the honest package prepared on that forked log carries the same envelope",
+		closes: "a second signature by the holder over the statement id and the reviewed tips (a review receipt), checked at `--complete`; or a hard revocation whose signed bytes name the tips, which is a format change",
+		open: func(t *testing.T) (bool, string) {
+			h := newKeHome(t, wire.AlgEd25519)
+			l0 := h.line(h.store, "zero")
+			l1 := h.line(h.store, "one")
+			cmd := []string{"revoke", "--reason", "key_compromise", "--last-good", l1, "--ts", keTS}
+			pp, edited := h.prepare("l26.pkg", cmd...)
+			sig := h.signDev(pp)
+			other := copyStore(t, h.store)
+			branch := h.line(other, "branch", l0)
+			deliverLines(t, h.store, []byte(lineOf(t, other, branch)))
+			_, honest := h.prepare("l26-honest.pkg", append(slices.Clone(cmd), "--prev", l1)...)
+			same := string(canon.Encode(honest.Members["envelope"])) == string(canon.Encode(edited.Members["envelope"]))
+			before := storeBytes(t, h.store)
+			r1 := h.complete([]string{"revoke"}, pp, sig)
+			refused := r1.code == exitWriterRefused && strings.Contains(r1.stdout, "stale-prepare") && storeBytes(t, h.store) == before
+			editTips(t, pp, l1, branch)
+			r2 := h.complete([]string{"revoke"}, pp, sig)
+			if r2.code != ExitOK {
+				return false, r1.stdout + r2.stdout
+			}
+			cut := stopCounting(t, jsonOf(t, r2))
+			return same && refused && len(cut) == 1 && cut[0] == branch, r1.stdout + r2.stdout
+		},
+	},
+	{
+		id:  "L-27",
+		gap: "Only `verify --rerun` and `run --publish` run a `protocol` workflow's comparator, and only on the reader's own re-run. `show`, `list` and `verify` without `--rerun` run nothing, so two held runs with different bytes are never compared: they read `unchecked`, `verify` exits 3, and no view shows `T1`. A signed `reproduced: match` does not change that (a signed result is never graded). A `reproduced` names its comparator by hash and does not carry the comparator run's environment record",
+		sources: []limitSource{
+			{file: "docs/DESIGN-notes-execution.md", says: "The read commands run no comparator, so two held runs with different bytes are never compared by `show`, `list` or `verify` without `--rerun`."},
+			{file: "docs/DESIGN-notes-execution.md", says: "the comparator's environment record is not written into the `reproduced` statement"},
+			{help: []string{"verify"}, says: "Without --rerun no comparator runs, so different outputs under a protocol workflow read unchecked and no view shows T1."},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-27"},
+		},
+		probe:  "two keys derive different bytes under a `protocol` workflow that names a comparator: `verify` exits 3 with grade `unchecked`, `show` says the command runs no comparator, and no read command has an `--exec-policy` option except `verify`, where it applies only with `--rerun`",
+		closes: "a read command that runs the declared comparator over held runs under the reader's execution policy (an explicit option), so the group can read `T1`",
+		open: func(t *testing.T) (bool, string) {
+			for _, c := range Commands() {
+				if !slices.Contains([]string{"show", "list", "explain", "status"}, c.Name) {
+					continue
+				}
+				for _, f := range c.Flags {
+					if strings.Contains(f.Name, "exec") || strings.Contains(f.Name, "comparator") || strings.Contains(f.Name, "compare") {
+						return false, c.Name + " --" + f.Name
+					}
+				}
+			}
+			w := fixture(t)
+			r := w.run("verify", dig("prot1"), "--json")
+			sh := w.run("show", dig("prot1"))
+			noPol := w.run("verify", dig("prot1"), "--exec-policy", "nowhere.json")
+			return r.code == ExitCouldNot && jsonOf(t, r).Members["grade"] == canon.String("unchecked") &&
+				strings.Contains(sh.stdout, NoReadComparatorWhy) && !strings.Contains(sh.stdout, "T1") && noPol.code == ExitDidNotStart, r.stdout + sh.stdout
 		},
 	},
 }

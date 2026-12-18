@@ -28,8 +28,8 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   kept prefix of the replaced root and the next generation. A delegate's act under a grant outside a replaced root's
   kept prefix is denied `recovery_voided`; the identity's acts after rival recoveries are denied `retired_for_good`; a
   recovery naming a line the reader does not hold reads unknown (`recovery_unresolved`); a void handover is a
-  warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 31 scenarios of the note's §6
-  are registered as conformance cases C-id-46 to C-id-76 and built from signed lines. The evaluator version is
+  warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 32 scenarios of the note's §6
+  are registered as conformance cases C-id-46 to C-id-77 and built from signed lines. The evaluator version is
   `identity-model-4`. **No command writes this profile yet** (KNOWN-LIMITS L-24); `fixed-root-v1` is unchanged.
   A delegate's act is the identity's to answer for only under a grant by a root the identity's own keys name: the
   inception's signer, or a successor that a root's handover and the committed recovery key's statement both name.
@@ -135,6 +135,70 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Fixed
 
+- A round of reader and curator reports (#319, #320, #323, #324, #328, #330, #333). Nothing here changes a statement,
+  a verdict or an exit code: these are help text, warnings and diagnostics.
+  - **A dry run with a key file signs in memory, and the help now says so** (#323). The `--dry-run` option's help and
+    the long help of `publish`, `rotate`, `revoke` and the `identity` commands said a dry run "signs nothing", while
+    the dry run's own note said its signatures "were discarded". The note was right: a key file's dry run builds the
+    line through the same path as a real run, so the statement printed is the one a real run would write, and the
+    signature is thrown away. All three texts now come from one place and a test holds them together. Nothing is
+    written, as before. `anchor stamp` and `anchor upgrade` stop before any statement is built, and their option
+    help says that in its own words.
+  - **A statement over the size limit says how large it is** (#333). The refusal was `size limit 65536` and no more.
+    It now gives the signed string's size and the excess, in words and as the members `size_bytes`, `limit_bytes` and
+    `excess_bytes`; the detail still begins `size limit 65536`, and the exit (2) is unchanged. A dry run prints
+    `signed_bytes` and `signed_bytes_limit` on each statement, so a curator can see how near an edition is before it
+    is refused.
+  - **`publish --kind authored` without `--type` warns** (#320). The type is part of the signed body, and the default
+    `dataset` was applied silently. It is still the default, and the statement is the same; the output now carries a
+    warning naming the six types. The examples in the README, the getting-started page and `publish --help` state
+    `--type dataset`.
+  - **`fetch --dry-run` says when a statement it was given names no blob** (#330). A held edition approval read
+    `no statement held` in the preview with nothing else, while the fetch itself added "the statement is held and
+    names no blob". Both now print the same row from one function. The state token is unchanged.
+  - **`key new` warns when `--out` is inside a git checkout or a store** (#319). It still writes the file and never
+    refuses. The page `docs/KEY-FILES.md` says where a key file belongs and what does and does not catch one that
+    reaches a hub.
+  - **The secret scanner's default patterns recognise a secp256k1 key file** (#319). Its secret member is `scalar`,
+    which no default pattern matched; a new pattern `rc-key-secret` matches `seed` or `scalar` with a 64-hex value.
+    No command runs this scanner yet (#20), so this corrects a default and protects nothing by itself.
+  - **`list` no longer promises "one line per blob"** (#324). Its help and the README say what it prints: one entry
+    per blob, several lines each in the text form, with `count` the number of blobs. Every command that takes a
+    digest or an id now has an `Arguments` section in its help (and an `arguments` member in `help --json`),
+    generated from the argument's shape: a content digest is `sha256:` followed by 64 hex, a statement id is 64 hex
+    with no prefix. `show` and `verify` of 64 bare hex that is the checksum of a blob held here add a note giving
+    the digest form; the status (`no statement held`) and the exits are unchanged.
+  - **`pull` of an archive whose store is one directory down names the cause** (#328). An archive a forge makes of a
+    tag puts everything inside one directory, so every object was refused `not a store tree` and the text report
+    printed that once per object (865 lines for one 847-object hub). The package is refused as before and `--json`
+    still lists every object; the report adds a `package_note` naming the directory and the fix, and the text form
+    prints the note and a count. `pull --help` describes the root layout and gives a `git archive` example.
+
+- `verify --rerun` and `run --publish` now run a `protocol` workflow's declared comparator. The binary configured no
+  comparator runner, so a re-run that produced different bytes under a `protocol` workflow always read `unchecked`
+  ("no comparator runner configured", exit 3), and `run --publish` refused to sign a `reproduced` for it. The
+  comparator now runs as a workflow on the same sandbox, under the reader's own execution policy: `match` exits 0,
+  `diverged` exits 1, `not comparable` exits 3, and `run --publish` signs the `reproduced` with the result and the
+  comparator's hash. The comparator needs its own admission in the policy (its default author in `exec_signers` or
+  its spec digest in `exec_workflows`); one that is not admitted, not held, not declared `replication: bytes`, or
+  whose spec is not the comparator interface (inputs `a` and `b`, output `verdict`, no network) is not run, and the result is
+  `unchecked` with that reason, which `run --publish` now repeats when it publishes nothing. Still not built
+  (KNOWN-LIMITS L-27): `show`, `list` and `verify` without `--rerun` run no comparator, so two held runs with
+  different bytes read `unchecked` and no view shows `T1`; a `reproduced` does not carry the comparator run's
+  environment record.
+
+- **The recovery commitment of the recoverable-root profile covers the recovery key's algorithm as well as its signer
+  string** (#309; note §4, new scenario RR-32, case C-id-77). It was a digest of the signer string alone, and the
+  reader accepts a known key form under an algorithm it does not know. So a handover carrying the committed key's
+  address under an algorithm no reader has passed the commitment check and left the identity `unknown`
+  (`recovery_unresolved`), for good, on the root's signature alone. The address is published by the first recovery,
+  so after any recovery a holder of the replaced root could do it. The commitment is now SHA-256 of
+  `PAE("application/vnd.research-commons.recovery-commitment.v2", JCS({"alg":…,"signer":…}))`, the reader computes a
+  carried statement's commitment from that statement's own `alg` and `signer`, and such a handover is void. A
+  successor, which a recovery names by key alone, is compared under its key form's algorithm. The `.v1` commitment
+  was merged and never released: no tag reads this profile, and no command writes it. The evaluator version stays
+  `identity-model-4`, which is also unreleased.
+
 - `revoke --complete` of a hard revocation prepared as an `rc-signing-package/2` package could complete over a log
   that had moved, cutting the lines signed since, when the package's `log_tips` had been edited to the store's
   current tips (reported by Brandon Curtis, #305). `log_tips` is not signed, and a hard revocation's place, merges
@@ -149,6 +213,7 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   and still are. One case is left, described in `docs/DESIGN-notes-signing-package-v2.md` §4.2: a branch that
   arrives below an unchanged head, with `log_tips` edited to include it, still completes and lists the branch among
   the lines that stop counting, because the signed statement is the same as an honest package's on that forked log.
+  KNOWN-LIMITS L-26 records that case and what would close it.
   New conformance cases C-core-210 and C-core-211.
 - `revoke --complete --escrowed` now accepts `--dry-run`: it lists the lines that would stop counting and writes
   nothing, so they can be read before the one write (#305).
