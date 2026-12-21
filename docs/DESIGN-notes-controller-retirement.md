@@ -1,6 +1,11 @@
 # Can a former controller still change the history of a collection?
 
-**Proposal for review, [#345](https://github.com/research-common/research-commons/issues/345).**
+**Alternative A for [#345](https://github.com/research-common/research-commons/issues/345).
+Design only. Mutually exclusive with [Alternative B, chain retirement](https://github.com/research-common/research-commons/pull/347).**
+Choose at most one proposal. Here the reader authenticates a particular handoff.
+In B the first valid terminal declaration in a specified public chain decides.
+Neither result can override the other or serve as its fallback.
+
 No implementation, new wire kind or change to ordinary verification. [L-23](KNOWN-LIMITS.md)
 remains open. The question for review is whether a reader should be able to make one
 explicit, durable trust decision at a handoff and keep using the same collection id.
