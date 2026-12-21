@@ -1,4 +1,4 @@
-# Can a public chain settle the retirement of a bare controller?
+# Retiring a bare controller with an Ethereum registry
 
 **Alternative B for [#345](https://github.com/research-common/research-commons/issues/345).
 Design only. Mutually exclusive with [Alternative A, the reader pin](https://github.com/research-common/research-commons/pull/346).**
@@ -6,6 +6,24 @@ Choose at most one proposal. A uses an independently authenticated decision abou
 particular handoff. B uses the first valid terminal declaration in a specified public
 chain. Neither result can override the other or serve as its fallback. The existing
 [claims model](DESIGN-notes-claims-model.md) remains the baseline in both discussions.
+
+**Recommendation.** If Commons adopts chain-ordered retirement, use an immutable
+Ethereum registry. Keep Bitcoin with OpenTimestamps for timestamping. Retain
+the Bitcoin marker design below as an alternative for readers prepared to
+index blocks. This draft selects no deployment and changes no verification rule.
+
+The deciding case is a new reader who knows only the signer and the collection.
+A peer offers a genuine retirement preserving a handoff. Could a different
+declaration have won earlier? What if the peer supplies no declaration at all?
+An authenticated Ethereum state proof can answer both questions for a fixed
+write-once registry. A Bitcoin inclusion proof establishes one occurrence.
+Ruling out an earlier winner requires coverage of the intervening history.
+
+The [prototype and fee study](chain-retirement-costs.md) prices six Ed25519
+retirements at about $26 for full Ethereum records versus $2.40 for Bitcoin
+markers at historical daily rates over one year. The added cost buys every
+subsequent reader a direct lookup. The study did not measure the cost of
+bootstrapping either chain.
 
 ## 1. What would change?
 
@@ -32,6 +50,30 @@ it can change which controller has authority. Treat this as a proposed exception
 requiring maintainer agreement. Keep it out of default verification. Rejecting
 both alternatives is a legitimate outcome.
 
+### Why keep Bitcoin for timestamps?
+
+For a known statement the question is narrower. Did this commitment exist
+by a particular Bitcoin block? The existing
+[Bitcoin time profile](DESIGN-notes-bitcoin-time.md) already checks a detached
+proof against the reader's Bitcoin headers. [OpenTimestamps](https://opentimestamps.org/)
+calendars can aggregate many submissions into one commitment and pay for the
+transaction. A publisher can use a public calendar without funding a wallet.
+A pending receipt is insufficient. Once upgraded, the proof travels with the
+evidence and the reader can verify inclusion without trusting the calendar's
+clock or searching for other submissions. One covered head can bound its own
+signer's reachable log prefix. Each other signer needs its own evidence.
+
+That is why Bitcoin remains preferable here. A new on-chain record for each
+timestamp would add work without answering a question the existing proof
+leaves open. Conversely, timestamping an ordinary revocation cannot give it
+precedence over a conflicting one. It cannot establish the absence of an
+earlier declaration or bind signature bytes omitted from a statement id.
+
+Keep these checks independent. A reader can check Bitcoin time without
+Ethereum, and Ethereum retirement requires no Bitcoin timestamp. Neither
+result can repair the other's missing evidence. No bridge, conversion between
+block heights or shared clock is required.
+
 ### A concrete history
 
 | Event | Result under B once the owner's record settles |
@@ -47,15 +89,15 @@ history or a rival handoff. There is no owner override, administrator or recover
 by voting. The security assumption is that the owner controls K until the intended
 record settles and has checked the winning bytes. Submission to a mempool gives
 no guarantee. Censorship, reordering and a compromise during the wait matter.
-This is planned retirement, not a way to recover a key already shared with a thief.
+Use this for planned retirement while K is still secure.
 
 ## 2. The rule a reader selects
 
 An explicit, versioned profile fixes **one** network, starting point, encoding,
-validation rules and settlement policy. Bitcoin and Ethereum below are competing
-implementations of B. Select one before use. Never compare a Bitcoin height with
-an Ethereum timestamp or accept whichever proof a peer supplies. Independently
-configured readers using different profiles might disagree. Report the profile
+validation rules and settlement policy for retirement. The Bitcoin and Ethereum
+retirement designs are mutually exclusive. Select one before use. Never compare
+a Bitcoin height with an Ethereum timestamp or accept whichever proof a peer
+supplies. Readers using different profiles might disagree. Report the profile
 and the exact chain reference. A future genesis could name a profile. A collection
 that already exists cannot force a reader to adopt one through a new message from K.
 
@@ -79,13 +121,13 @@ those uses is outside this initial proposal.
 
 The record is a new, explicitly signed operation. Do not turn an old revocation
 into an irrevocable instruction merely because someone put it on a chain.
-The following is the information to bind, not a final byte encoding.
+The following fields still need a final byte encoding.
 
 | Signed field | Purpose |
 |---|---|
 | Operation, version and chain domain | Distinguish permanent retirement from ordinary revocation. Bind the network genesis, profile and activation point, and the registry address and code identity where applicable. |
 | K | Exact Commons signer and algorithm. Verify using the Commons acceptance rules. |
-| D | Exact inception id of the retained key log. |
+| D | Exact inception id of the retained key log, or the reserved empty value for `none`. |
 | L or `none` | Last retained **statement id**, inclusive, or the explicit decision to retain no authority. Never an edition id, sequence number or date. |
 | M | Commitment to the complete canonical **signed** history through L, or the defined empty value for `none`. |
 | R | Digest of the complete signed hard revocation for ordinary readers, with the same K and cutoff. |
@@ -120,9 +162,90 @@ reserve a key. A broken ceremony can be irreversible.
 
 ## 4. What proves which instruction won?
 
+### Ethereum (recommended)
+
+Pin the network genesis and chain id, activation point, registry address,
+immutable runtime code hash, storage layout and initially empty state for
+each supported algorithm. Review the deployment and its invariants before
+adopting that profile. No proxy, administrator, external verifier under an
+operator's control, reset, deletion or path to overwrite a record. Never
+let the submitter select the verifier. A new version must preserve every
+existing decision and prevent a signer from acquiring a second empty slot.
+
+#### Authorize once, let anyone pay
+
+The contract checks the domain, field shape and K's signature before writing
+to an empty slot. The first successful write in finalized execution order
+decides. A relayer can copy a request or decline to publish it. Changing its
+cutoff invalidates the signature. Use the same check when an Ethereum-compatible
+signer submits directly. Separate fee payment preserves the
+[key custody guidance](DESIGN-notes-wire-format.md#41-key-generation-and-custody-guidance)
+and lets an Ed25519 holder retire without a funded Ethereum account. Public
+submission can link payer and signer. Batching links signers and one failed
+write can revert an entire atomic batch.
+
+- **EIP-191 secp256k1.** Verify the signed retirement using address recovery,
+  reject zero or mismatched addresses and require the canonical stored
+  signature form. Normalize equivalent valid encodings before submission.
+- **Ed25519.** Verify the actual Commons key and the
+  [pinned checks](DESIGN-notes-wire-format.md#4-signature-scheme) on both
+  points. A local Solidity prototype used SHA-512 and modular exponentiation.
+  Enabling this path requires independent review, differential testing and
+  gas bounds for valid inputs.
+- **Future keys.** Keep Commons signing support independent of retirement
+  support. A dedicated precompile can lower costs. Without one a verifier
+  may still fit in the EVM, as the Ed25519 experiment shows. Code size,
+  gas limits and future repricing can make a verifier impractical. Require
+  one reviewed mapping from signer to registry, including any aliases, before
+  enabling an algorithm. Until then report unsupported.
+
+#### What a reader obtains
+
+The prototype exposes `is_revoked(address)` for secp256k1 and
+`is_revoked(bytes32)` for Ed25519. Each reports whether the corresponding
+registry has a record at the queried block. Both keep and `none` return true.
+False says nothing about ordinary revocations, grants or present authorization.
+A client unable to verify the answer must show **unknown**.
+
+Use the full signed record. The prototype's seven storage words hold the
+block height, mode and recovery byte packed together, D, L, M, the digest of R
+and the two signature halves. An explicit mode distinguishes absence from
+`none`. Reserve empty encodings for D, L and M when retaining nothing.
+The reader can recover the decision from state even if transaction history
+is unavailable. A digest alone saves space but makes even the cutoff depend
+on finding the preimage. Publishing calldata or an event alone leaves the
+earliest valid declaration to be discovered by a scan.
+
+At a sufficiently fresh finalized execution state root, verify account and
+storage proofs for the pinned registry and exact key. Check the code hash,
+decode the record and recheck the terminal signature. A peer can supply
+[EIP-1186 proofs](https://eips.ethereum.org/EIPS/eip-1186), including proof
+of absence. Independently authenticate the root. An RPC server saying
+“finalized” cannot do that for the reader. Refresh negative results. A
+positive proof can be retained while the finalized ancestry and write-once
+invariant hold. Verify transaction inclusion and effect separately if claiming
+an exact transaction position. The stored decision alone supplies no
+wall-clock time of signing.
+
+#### What trust does Ethereum add?
+
+A new or long-offline consensus client needs a recent, independently
+authenticated [weak-subjectivity checkpoint](https://ethereum.org/developers/docs/consensus-mechanisms/pos/weak-subjectivity/).
+For readers already following finalized Ethereum through a maintained node,
+we consider this a manageable bootstrap requirement. Those readers can reuse
+their verified view for every key. Nobody has to vouch for individual handoffs.
+
+The assumption matters most for a fresh or isolated reader given both a
+checkpoint and a purportedly empty slot by the same untrusted party.
+Obtain the checkpoint independently, disclose its source and age, and report
+the block and freshness policy. If the reader cannot establish a current
+view or observes conflicting finality, leave current status unresolved.
+Readers unwilling to take on that bootstrap assumption may prefer the
+Bitcoin alternative at profile selection time.
+
 ### Bitcoin: scan for a marker, once for all keys
 
-Use a full scan as the reference design. There is a useful precedent in
+For the Bitcoin alternative, scan once for all keys. There is a useful precedent in
 [Open Assets colored coins](https://github.com/OpenAssets/open-assets-protocol/blob/master/specification.mediawiki#marker-output):
 a recognizable marker output identifies a transaction for a second set of
 rules. [Omni Class C](https://github.com/OmniLayer/spec/blob/master/OmniSpecification.adoc)
@@ -166,7 +289,7 @@ One candidate for feasibility testing is a zero-value output with exactly
 `OP_RETURN OP_PUSHDATA1 <length> <payload>`. No fragments, trailing data,
 script execution or substring searches. Check each output separately.
 The network domain is supplied by the fixed profile and covered by the
-signature. A candidate byte budget, before freezing any tags, is:
+signature. The following byte budget assumes provisional tags.
 
 | Payload component | Ed25519 | EIP-191 |
 |---|---:|---:|
@@ -178,12 +301,13 @@ signature. A candidate byte budget, before freezing any tags, is:
 | Serialized output bytes including script framing, length and value | 247 | 236 |
 
 Use fixed empty-field encodings with the explicit `none` flag. The original
-signed material still travels off chain for replay. These are output sizes,
-not fees or full transaction sizes. They exceed the historical 83-byte script
+signed material still travels off chain for replay. These sizes exclude funding inputs and change. They exceed the historical 83-byte script
 policy. [Bitcoin Core 30.0](https://bitcoincore.org/en/releases/30.0/) raised
-the default data-carrier limit. Relay and mining policies can differ. Test
-propagation and cost before committing to the layout. Bitcoin validates the
-transaction. Commons readers validate the embedded signature.
+the default data-carrier limit and permits multiple marker outputs by default.
+See the [transaction size and fee estimates](chain-retirement-costs.md).
+Relay and mining policies can differ. Test propagation and cost before
+committing to the layout. Bitcoin validates the transaction. Commons readers
+validate the embedded signature.
 
 #### Reference scan and storage
 
@@ -224,9 +348,8 @@ not a second copy of all transactions. At an illustrative 144 blocks per
 day, a year has 52,560 blocks. [BIP 141](https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki#block-size)
 bounds each block at 4,000,000 weight units, so at that count the loose
 upper bounds are 210.24 GB serialized including witness and 52.56 GB for
-base serialization, in decimal units. These are bounds, not measured
-traffic. Raw JSON-RPC hex and protocol overhead cost extra. F bounds the
-Commons scan, not the cost of independently validating Bitcoin from scratch.
+base serialization, in decimal units. Actual traffic can be much lower. Raw JSON-RPC hex and protocol overhead cost extra. F bounds the
+Commons scan. Independently validating Bitcoin adds separate costs.
 Benchmark a cold scan, incremental sync, reorg replay, malformed marker
 floods and disk use on commodity hardware before deciding.
 
@@ -237,46 +360,6 @@ index can supply hints. Its replies cannot establish completeness.
 omit scripts beginning with `OP_RETURN`. The existing Commons header database
 alone cannot do the scan. A new reader has to verify coverage or explicitly
 report that it cannot establish priority.
-
-### Ethereum: an immutable write-once storage slot
-
-The lookup advantage is direct: derive the slot from K at a fixed contract
-address and verify its current value at a chosen finalized block. No key
-birthday or historical event scan is needed. Fix the network, deployment
-address, immutable code hash, storage layout and initial empty state in
-the profile. A peer may supply proofs but cannot choose the registry.
-
-A fixed contract checks the signed instruction and writes the result to the
-slot for K only if empty. Anyone can pay for submission. Copying a signed
-transaction's payload can only publish the same choice. Require no owner,
-proxy, upgrade, reset, deletion, external verifier controlled by an operator,
-or path that can overwrite a slot. Store enough data in state to recover the
-decision and cutoff independent of a log indexer. A present marker must be
-distinct from a valid `none` retirement. Publish the signed bytes too.
-
-The contract must authenticate **the Commons key** before occupying its slot.
-A transaction sender is not that proof. In particular our example legacy keys
-are Ed25519. Require a reviewed, costed verification path matching Commons for
-each supported algorithm. Without it, do not enable that algorithm. An
-Ethereum address derived informally from a different key is no substitute.
-Test identical acceptance and rejection vectors on chain and off chain.
-
-A reader verifies the account, code hash and relevant storage proofs against an
-independently validated finalized execution state root. Check chain identity,
-deployment history, immutable behavior and the binding from K to the exact
-storage locations. A proof for another contract or an old empty slot is
-insufficient. [EIP-1186](https://eips.ethereum.org/EIPS/eip-1186) describes
-proof retrieval. An RPC server saying “finalized” does not authenticate the
-root. A log inclusion proof alone does not establish the slot invariant.
-A fresh Ethereum consensus client also has a
-[weak-subjectivity bootstrap assumption](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/weak-subjectivity/).
-Disclose the checkpoint source and age. An unavailable or disputed finality
-view is unresolved.
-
-The first successful write in finalized execution order decides. If reporting
-the exact publication position, verify the transaction and its effect at that
-block separately. Later state proves the retained value under the contract
-invariant. It need not prove a claimed wall-clock time of publication.
 
 ## 5. Enforcing the boundary
 
@@ -323,14 +406,14 @@ If that trade is unacceptable, do not adopt this rule. Never describe the chain
 as proof that the selected history was honest.
 
 **Availability.** Mirror the evidence manifest, historical envelopes, R, member
-blobs and proofs. The chain supplies a discoverable decision, not the archive.
+blobs and proofs. The chain supplies a discoverable decision. The archive remains off chain.
 A reader with a valid record but missing files can establish retirement without
 being able to verify the history. An eclipsed reader may see an old chain or
 an incomplete transaction history. Require explicit freshness and completeness
 checks for absence. Never equate a missing RPC response with an empty slot.
 An offline proof speaks only about its stated chain view.
 
-## 6. What would justify selecting this design?
+## 6. What remains to be decided?
 
 | Question | Bitcoin record | Ethereum storage |
 |---|---|---|
@@ -360,11 +443,12 @@ local chains. No public-chain publication is requested.
   budget, replay a revoked grant and deliver a real successor fork. None can
   yield an unqualified success. Exercise old readers with unchanged fixtures.
 
-**Prototype order.** Try Bitcoin first for readers already validating blocks.
-One local index can serve all their collections. Compare it with a fixed
-Ethereum contract for readers who need occasional, per-key proofs. Measure
-the verification cost of the entire path, including bootstrap and key
-authentication, before picking either.
+**Next experiment.** Rehearse an end-to-end Ethereum handoff on a disposable
+chain, including an independently bootstrapped reader, missing evidence and
+a competing declaration. The [local study](chain-retirement-costs.md) tested
+contract writes and proofs against local roots. It did not implement a
+Commons reader or authenticate production consensus. Compare cold-start and
+incremental reader costs against the Bitcoin scan before standardizing either.
 
 **Review request.** Is this narrow use of consensus compatible with I10, or
 does selecting the surviving authority cross a deliberate boundary? Would the
@@ -372,9 +456,10 @@ project accept a key-wide retirement across bare controller roles? Can either
 chain be verified cheaply enough by a new reader without a trusted indexer?
 Which failure is preferable if the key is stolen before publication?
 
-Related work: [bare-key recovery #100](https://github.com/research-common/research-commons/issues/100),
+Related work includes [bare-key recovery #100](https://github.com/research-common/research-commons/issues/100),
 [delegated cuts #289](https://github.com/research-common/research-commons/pull/289)
 and [in-place migration #344](https://github.com/research-common/research-commons/pull/344).
 This proposal leaves L-23 open. Changing the meaning of existing frozen objects
-would require [major-version review](RELEASING.md). Do not select a network,
-deploy a registry or change the default resolver as part of this discussion.
+would require [major-version review](RELEASING.md). Adopting a profile,
+deploying a registry or changing the default resolver would each require a
+separate decision.
